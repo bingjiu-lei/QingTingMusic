@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../models/app_update.dart';
@@ -20,6 +21,7 @@ class UpdateController extends ChangeNotifier {
   final AppUpdateService _updateService;
   final AppPreferencesService _preferences;
 
+  CancelToken? _downloadCancelToken;
   UpdateCheckStatus checkStatus = UpdateCheckStatus.idle;
   UpdateDownloadStatus downloadStatus = UpdateDownloadStatus.idle;
   UpdateCheckResult? lastResult;
@@ -77,6 +79,15 @@ class UpdateController extends ChangeNotifier {
     checkStatus = result.status;
     currentVersion = result.currentVersion;
     errorMessage = result.message;
+    if (result.status == UpdateCheckStatus.available && result.update != null) {
+      final existing =
+          await _updateService.getExistingValidInstaller(result.update!);
+      if (existing != null) {
+        downloadedInstaller = existing;
+        downloadStatus = UpdateDownloadStatus.downloaded;
+        downloadProgress = 1;
+      }
+    }
     notifyListeners();
     return result;
   }
@@ -86,6 +97,8 @@ class UpdateController extends ChangeNotifier {
     if (next == null || downloadStatus == UpdateDownloadStatus.downloading) {
       return;
     }
+    final cancelToken = CancelToken();
+    _downloadCancelToken = cancelToken;
     downloadStatus = UpdateDownloadStatus.downloading;
     downloadProgress = 0;
     errorMessage = '';
@@ -94,6 +107,7 @@ class UpdateController extends ChangeNotifier {
     try {
       downloadedInstaller = await _updateService.downloadInstaller(
         next,
+        cancelToken: cancelToken,
         onProgress: (received, total) {
           if (total <= 0) return;
           downloadProgress = (received / total).clamp(0, 1);
@@ -102,18 +116,53 @@ class UpdateController extends ChangeNotifier {
       );
       downloadProgress = 1;
       downloadStatus = UpdateDownloadStatus.downloaded;
+    } on DioException catch (error) {
+      if (error.type == DioExceptionType.cancel) {
+        downloadStatus = UpdateDownloadStatus.idle;
+        downloadProgress = 0;
+        errorMessage = '';
+      } else {
+        downloadStatus = UpdateDownloadStatus.error;
+        errorMessage = error.message?.isNotEmpty == true
+            ? error.message!
+            : '下载失败，请稍后重试';
+      }
     } catch (error) {
       downloadStatus = UpdateDownloadStatus.error;
       errorMessage = error.toString().replaceFirst(
         RegExp(r'^(Bad state|StateError):\s*'),
         '',
       );
+    } finally {
+      if (identical(_downloadCancelToken, cancelToken)) {
+        _downloadCancelToken = null;
+      }
     }
     notifyListeners();
   }
 
+  Future<void> cancelDownload() async {
+    if (downloadStatus != UpdateDownloadStatus.downloading &&
+        _downloadCancelToken == null) {
+      return;
+    }
+    _downloadCancelToken?.cancel('用户取消了下载');
+    _downloadCancelToken = null;
+    final next = update;
+    if (next != null) {
+      await _updateService.cleanupPartial(next);
+    }
+    downloadStatus = UpdateDownloadStatus.idle;
+    downloadProgress = 0;
+    errorMessage = '';
+    notifyListeners();
+  }
+
   Future<void> install() async {
-    final installer = downloadedInstaller;
+    var installer = downloadedInstaller;
+    if (installer == null && update != null) {
+      installer = await _updateService.getExistingValidInstaller(update!);
+    }
     if (installer == null) return;
     await _updateService.install(installer);
     Timer(const Duration(milliseconds: 500), () => exit(0));
@@ -122,5 +171,12 @@ class UpdateController extends ChangeNotifier {
   Future<void> openReleasePage() async {
     final url = update?.releaseUrl ?? AppUpdateService.releasesUrl;
     await _updateService.openReleasePage(url);
+  }
+
+  @override
+  void dispose() {
+    _downloadCancelToken?.cancel('控制器销毁');
+    _downloadCancelToken = null;
+    super.dispose();
   }
 }

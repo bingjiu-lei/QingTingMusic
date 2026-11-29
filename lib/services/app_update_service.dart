@@ -115,22 +115,30 @@ class AppUpdateService {
   Future<File> downloadInstaller(
     AppUpdateInfo update, {
     required void Function(int received, int total) onProgress,
+    CancelToken? cancelToken,
   }) async {
     final directory = AppStorageService.directory('updates');
     await directory.create(recursive: true);
     await AppStorageService.ensureCurrentUserAccess(directory);
-    final file = File(
-      '${directory.path}\\QingTingMusic-Setup-v${update.latestVersion}-x64.exe',
-    );
-    final partial = File('${file.path}.download');
+    final file = installerFile(update);
+    final partial = partialFile(update);
     Object? lastError;
     for (final url in _effectiveDownloadUrls(update)) {
+      if (cancelToken?.isCancelled ?? false) {
+        await _safeDelete(partial);
+        throw DioException(
+          requestOptions: RequestOptions(path: url),
+          type: DioExceptionType.cancel,
+          message: '用户取消了下载',
+        );
+      }
       try {
-        if (await partial.exists()) await partial.delete();
+        await _safeDelete(partial);
         onProgress(0, 1);
         await _dio.download(
           url,
           partial.path,
+          cancelToken: cancelToken,
           onReceiveProgress: onProgress,
           options: Options(
             followRedirects: true,
@@ -139,20 +147,60 @@ class AppUpdateService {
           ),
         );
         await _validateInstaller(partial, update.sha256);
-        if (await file.exists()) await file.delete();
+        await _safeDelete(file);
         final completed = await partial.rename(file.path);
         await AppStorageService.ensureCurrentUserAccess(completed);
         return completed;
       } catch (error) {
         lastError = error;
-        if (await partial.exists()) {
-          try {
-            await partial.delete();
-          } catch (_) {}
+        await _safeDelete(partial);
+        if (error is DioException && error.type == DioExceptionType.cancel) {
+          rethrow;
         }
       }
     }
     throw StateError(_downloadFailureMessage(lastError));
+  }
+
+  File installerFile(AppUpdateInfo update) {
+    final directory = AppStorageService.directory('updates');
+    return File(
+      '${directory.path}\\QingTingMusic-Setup-v${update.latestVersion}-x64.exe',
+    );
+  }
+
+  File partialFile(AppUpdateInfo update) {
+    return File('${installerFile(update).path}.download');
+  }
+
+  Future<void> cleanupPartial(AppUpdateInfo update) async {
+    await _safeDelete(partialFile(update));
+  }
+
+  Future<File?> getExistingValidInstaller(AppUpdateInfo update) async {
+    try {
+      final file = installerFile(update);
+      if (await file.exists()) {
+        await _validateInstaller(file, update.sha256);
+        return file;
+      }
+    } catch (_) {
+      await _safeDelete(installerFile(update));
+    }
+    return null;
+  }
+
+  Future<void> _safeDelete(File file) async {
+    for (var i = 0; i < 3; i++) {
+      try {
+        if (await file.exists()) {
+          await file.delete();
+        }
+        return;
+      } catch (_) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
   }
 
   Future<void> install(File installer) async {

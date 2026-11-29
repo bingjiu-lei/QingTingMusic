@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../controllers/update_controller.dart';
@@ -10,6 +12,13 @@ class UpdateDialog extends StatelessWidget {
 
   final UpdateController controller;
 
+  void _handleClose(BuildContext context) {
+    if (controller.downloadStatus == UpdateDownloadStatus.downloading) {
+      unawaited(controller.cancelDownload());
+    }
+    Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = AppColors.isDark;
@@ -19,6 +28,13 @@ class UpdateDialog extends StatelessWidget {
       builder: (context, _) {
         final result = controller.lastResult;
         final update = result?.update;
+        final isDownloading =
+            controller.downloadStatus == UpdateDownloadStatus.downloading;
+        final isDownloaded =
+            controller.downloadStatus == UpdateDownloadStatus.downloaded;
+        final isError =
+            controller.downloadStatus == UpdateDownloadStatus.error;
+
         final title = switch (result?.status) {
           UpdateCheckStatus.available =>
             '发现新版本 ${update?.releaseName ?? update?.latestVersion ?? ''}',
@@ -27,8 +43,12 @@ class UpdateDialog extends StatelessWidget {
           _ => '检查更新',
         };
         final description = switch (result?.status) {
-          UpdateCheckStatus.available =>
-            '当前版本 v${update?.currentVersion ?? controller.currentVersion}，可升级到 v${update?.latestVersion ?? ''}。',
+          UpdateCheckStatus.available => switch (controller.downloadStatus) {
+              UpdateDownloadStatus.downloading => '正在下载新版本安装包，请耐心等待...',
+              UpdateDownloadStatus.downloaded => '安装包已下载完成，点击“立即安装”即可更新。',
+              _ =>
+                '当前版本 v${update?.currentVersion ?? controller.currentVersion}，可升级到 v${update?.latestVersion ?? ''}。',
+            },
           UpdateCheckStatus.latest =>
             '当前版本 v${result?.currentVersion ?? controller.currentVersion} 已是最新版本。',
           UpdateCheckStatus.error =>
@@ -37,115 +57,155 @@ class UpdateDialog extends StatelessWidget {
                 : '暂时无法获取更新信息，请稍后再试。',
           _ => '正在检查是否有可用版本。',
         };
-        return AppDialog(
-          maxWidth: 540,
-          icon: Icons.system_update_alt_rounded,
-          title: title,
-          subtitle: description,
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if ((update?.body ?? '').trim().isNotEmpty) ...[
-                Container(
-                  constraints: const BoxConstraints(maxHeight: 340),
-                  width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? const Color(0xFF161B22)
-                        : const Color(0xFFF6F8FA),
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    border: Border.all(
+
+        return PopScope(
+          canPop: !isDownloading,
+          onPopInvokedWithResult: (didPop, result) {
+            if (didPop) return;
+            // 下载过程中禁止点击遮罩或按 ESC 意外关闭
+          },
+          child: AppDialog(
+            maxWidth: 540,
+            showCloseButton: true,
+            onClose: () => _handleClose(context),
+            icon: Icons.system_update_alt_rounded,
+            title: title,
+            subtitle: description,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if ((update?.body ?? '').trim().isNotEmpty) ...[
+                  Container(
+                    constraints: const BoxConstraints(maxHeight: 340),
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                    decoration: BoxDecoration(
                       color: isDark
-                          ? const Color(0xFF30363D)
-                          : const Color(0xFFD0D7DE),
-                    ),
-                  ),
-                  child: _ReleaseNotesView(body: update!.body),
-                ),
-              ],
-              if (controller.downloadStatus ==
-                      UpdateDownloadStatus.downloading ||
-                  controller.downloadStatus ==
-                      UpdateDownloadStatus.downloaded) ...[
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Text(
-                      controller.downloadStatus ==
-                              UpdateDownloadStatus.downloaded
-                          ? '下载完成'
-                          : '${(controller.downloadProgress * 100).round()}%',
-                      style: TextStyle(
-                        color: AppColors.muted,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                          ? const Color(0xFF161B22)
+                          : const Color(0xFFF6F8FA),
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      border: Border.all(
+                        color: isDark
+                            ? const Color(0xFF30363D)
+                            : const Color(0xFFD0D7DE),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(999),
-                        child: LinearProgressIndicator(
-                          value:
-                              controller.downloadStatus ==
-                                  UpdateDownloadStatus.downloaded
-                              ? 1
-                              : controller.downloadProgress,
-                          minHeight: 5,
-                          backgroundColor: isDark
-                              ? const Color(0xFF28303A)
-                              : const Color(0xFFE2E8F0),
-                          valueColor: AlwaysStoppedAnimation(AppColors.primary),
+                    child: _ReleaseNotesView(body: update!.body),
+                  ),
+                ],
+                if (isDownloading || isDownloaded) ...[
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Text(
+                        isDownloaded
+                            ? '下载完成'
+                            : '${(controller.downloadProgress * 100).round()}%',
+                        style: TextStyle(
+                          color: isDownloaded
+                              ? AppColors.primary
+                              : AppColors.muted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(999),
+                          child: LinearProgressIndicator(
+                            value:
+                                isDownloaded ? 1 : controller.downloadProgress,
+                            minHeight: 5,
+                            backgroundColor: isDark
+                                ? const Color(0xFF28303A)
+                                : const Color(0xFFE2E8F0),
+                            valueColor:
+                                AlwaysStoppedAnimation(AppColors.primary),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                if (isError)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.error_outline_rounded,
+                          size: 16,
+                          color: AppColors.danger,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            controller.errorMessage.isEmpty
+                                ? '下载失败，请稍后重试'
+                                : controller.errorMessage,
+                            style: TextStyle(
+                              color: AppColors.danger,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
+              ],
+            ),
+            actions: [
+              if (isDownloading) ...[
+                AppDialogButton.ghost(
+                  label: '取消下载',
+                  icon: Icons.close_rounded,
+                  onPressed: () => _handleClose(context),
+                ),
+                const SizedBox(width: 8),
+                AppDialogButton.primary(
+                  label: '下载中...',
+                  icon: Icons.downloading_rounded,
+                  onPressed: null,
+                ),
+              ] else if (isDownloaded) ...[
+                AppDialogButton.ghost(
+                  label: '稍后安装',
+                  onPressed: () => _handleClose(context),
+                ),
+                const SizedBox(width: 8),
+                AppDialogButton.primary(
+                  label: '立即安装',
+                  icon: Icons.system_update_alt_rounded,
+                  onPressed: controller.install,
+                ),
+              ] else if (result?.status == UpdateCheckStatus.available) ...[
+                AppDialogButton.ghost(
+                  label: '稍后',
+                  onPressed: () => _handleClose(context),
+                ),
+                const SizedBox(width: 8),
+                AppDialogButton.ghost(
+                  label: '前往下载',
+                  icon: Icons.open_in_new_rounded,
+                  onPressed: controller.openReleasePage,
+                ),
+                const SizedBox(width: 8),
+                AppDialogButton.primary(
+                  label: isError ? '重试下载' : '立即下载',
+                  icon:
+                      isError ? Icons.refresh_rounded : Icons.download_rounded,
+                  onPressed: controller.download,
+                ),
+              ] else ...[
+                AppDialogButton.ghost(
+                  label: '知道了',
+                  onPressed: () => _handleClose(context),
                 ),
               ],
-              if (controller.downloadStatus == UpdateDownloadStatus.error)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Text(
-                    controller.errorMessage.isEmpty
-                        ? '下载失败，请稍后重试'
-                        : controller.errorMessage,
-                    style: TextStyle(color: AppColors.danger, fontSize: 12),
-                  ),
-                ),
             ],
           ),
-          actions: [
-            AppDialogButton.ghost(
-              label: '稍后',
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-            if (result?.status == UpdateCheckStatus.available) ...[
-              const SizedBox(width: 8),
-              AppDialogButton.ghost(
-                label: '前往下载',
-                icon: Icons.open_in_new_rounded,
-                onPressed: controller.openReleasePage,
-              ),
-              const SizedBox(width: 8),
-              AppDialogButton.primary(
-                label: switch (controller.downloadStatus) {
-                  UpdateDownloadStatus.downloading => '下载中',
-                  UpdateDownloadStatus.downloaded => '立即安装',
-                  _ => '立即下载',
-                },
-                onPressed:
-                    controller.downloadStatus ==
-                        UpdateDownloadStatus.downloading
-                    ? null
-                    : controller.downloadStatus ==
-                          UpdateDownloadStatus.downloaded
-                    ? controller.install
-                    : controller.download,
-              ),
-            ],
-          ],
         );
       },
     );
