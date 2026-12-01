@@ -6,13 +6,41 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
+#include <dwmapi.h>
 #include <gdiplus.h>
 #include <optional>
 #include <shobjidl.h>
 #include <string>
+#include <vector>
 #include <windowsx.h>
 
 #include "flutter/generated_plugin_registrant.h"
+
+#ifndef WM_DWMSENDICONICTHUMBNAIL
+#define WM_DWMSENDICONICTHUMBNAIL 0x0323
+#endif
+#ifndef WM_DWMSENDICONICLIVEPREVIEWBITMAP
+#define WM_DWMSENDICONICLIVEPREVIEWBITMAP 0x0326
+#endif
+#ifndef DWMWA_FORCE_ICONIC_REPRESENTATION
+#define DWMWA_FORCE_ICONIC_REPRESENTATION 7
+#endif
+#ifndef DWMWA_EXTENDED_FRAME_BOUNDS
+#define DWMWA_EXTENDED_FRAME_BOUNDS 9
+#endif
+#ifndef DWMWA_HAS_ICONIC_BITMAP
+#define DWMWA_HAS_ICONIC_BITMAP 10
+#endif
+#ifndef DWM_SIT_DISPLAYFRAME
+#define DWM_SIT_DISPLAYFRAME 0x00000001
+#endif
+#ifndef PW_CLIENTONLY
+#define PW_CLIENTONLY 0x00000001
+#endif
+#ifndef PW_RENDERFULLCONTENT
+#define PW_RENDERFULLCONTENT 0x00000002
+#endif
 
 namespace {
 constexpr UINT kPreviousButton = 4101;
@@ -354,7 +382,7 @@ std::wstring Utf8ToWide(const std::string& value) {
   return result;
 }
 
-HICON CreateMediaIcon(int type) {
+HICON CreateMediaIcon(int type, unsigned int argb_color = 0xFF2788F5) {
   constexpr int size = 32;
   BITMAPINFO info = {};
   info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -369,9 +397,10 @@ HICON CreateMediaIcon(int type) {
   ReleaseDC(nullptr, screen);
   if (!color || !raw) return nullptr;
   auto* pixels = static_cast<unsigned int*>(raw);
+  const unsigned int pixel_color = (argb_color & 0x00FFFFFFu) | 0xFF000000u;
   auto put = [&](int x, int y) {
     if (x >= 0 && x < size && y >= 0 && y < size)
-      pixels[y * size + x] = 0xFF2788F5;
+      pixels[y * size + x] = pixel_color;
   };
   auto bar = [&](int x) {
     for (int y = 8; y <= 24; ++y)
@@ -558,6 +587,56 @@ LRESULT CALLBACK DesktopLyricProc(HWND hwnd, UINT message, WPARAM wparam,
   return DefWindowProc(hwnd, message, wparam, lparam);
 }
 
+void EnsureGdiplusInitialized() {
+  if (g_lyric.gdiplus_token) return;
+  Gdiplus::GdiplusStartupInput input;
+  Gdiplus::GdiplusStartup(&g_lyric.gdiplus_token, &input, nullptr);
+  wchar_t executable_path[MAX_PATH] = {};
+  GetModuleFileNameW(nullptr, executable_path, MAX_PATH);
+  std::wstring font_path(executable_path);
+  const size_t slash = font_path.find_last_of(L"\\/");
+  if (slash != std::wstring::npos) font_path.resize(slash + 1);
+  font_path += L"data\\flutter_assets\\assets\\fonts\\NotoSansSC-Variable.ttf";
+  AddFontResourceExW(font_path.c_str(), FR_PRIVATE, nullptr);
+}
+
+void DrawImageAspectFill(Gdiplus::Graphics& graphics, Gdiplus::Image& image,
+                         const Gdiplus::RectF& destination,
+                         const Gdiplus::ImageAttributes* attributes = nullptr) {
+  const float img_w = static_cast<float>(image.GetWidth());
+  const float img_h = static_cast<float>(image.GetHeight());
+  if (img_w <= 0.0f || img_h <= 0.0f || destination.Width <= 0.0f ||
+      destination.Height <= 0.0f) {
+    return;
+  }
+  const float dest_aspect = destination.Width / destination.Height;
+  const float img_aspect = img_w / img_h;
+  float src_x = 0.0f;
+  float src_y = 0.0f;
+  float src_w = img_w;
+  float src_h = img_h;
+  if (img_aspect > dest_aspect) {
+    src_w = img_h * dest_aspect;
+    src_x = (img_w - src_w) * 0.5f;
+  } else if (img_aspect < dest_aspect) {
+    src_h = img_w / dest_aspect;
+    src_y = (img_h - src_h) * 0.5f;
+  }
+  graphics.DrawImage(&image, destination, src_x, src_y, src_w, src_h,
+                     Gdiplus::UnitPixel, attributes);
+}
+
+HBITMAP CreateTopDown32Dib(int width, int height, void** bits) {
+  BITMAPINFO bmi = {};
+  bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+  bmi.bmiHeader.biWidth = width;
+  bmi.bmiHeader.biHeight = -height;
+  bmi.bmiHeader.biPlanes = 1;
+  bmi.bmiHeader.biBitCount = 32;
+  bmi.bmiHeader.biCompression = BI_RGB;
+  return CreateDIBSection(nullptr, &bmi, DIB_RGB_COLORS, bits, nullptr, 0);
+}
+
 HWND EnsureDesktopLyricWindow(HWND owner) {
   g_lyric.owner = owner;
   if (g_lyric.window) return g_lyric.window;
@@ -567,17 +646,7 @@ HWND EnsureDesktopLyricWindow(HWND owner) {
   window_class.hCursor = LoadCursor(nullptr, IDC_SIZEALL);
   window_class.lpszClassName = kDesktopLyricClass;
   RegisterClassW(&window_class);
-  if (!g_lyric.gdiplus_token) {
-    Gdiplus::GdiplusStartupInput input;
-    Gdiplus::GdiplusStartup(&g_lyric.gdiplus_token, &input, nullptr);
-    wchar_t executable_path[MAX_PATH] = {};
-    GetModuleFileNameW(nullptr, executable_path, MAX_PATH);
-    std::wstring font_path(executable_path);
-    const size_t slash = font_path.find_last_of(L"\\/");
-    if (slash != std::wstring::npos) font_path.resize(slash + 1);
-    font_path += L"data\\flutter_assets\\assets\\fonts\\NotoSansSC-Variable.ttf";
-    AddFontResourceExW(font_path.c_str(), FR_PRIVATE, nullptr);
-  }
+  EnsureGdiplusInitialized();
   const float scale = static_cast<float>(GetDpiForSystem()) / 96.0f;
   const int width = static_cast<int>(820 * scale);
   const int height = static_cast<int>(132 * scale);
@@ -651,17 +720,52 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if (message == taskbar_button_created_message_) {
     thumbar_added_ = false;
     SetupThumbar();
+    if (iconic_thumbnail_enabled_) {
+      BOOL value = TRUE;
+      DwmSetWindowAttribute(hwnd, DWMWA_FORCE_ICONIC_REPRESENTATION, &value,
+                            sizeof(value));
+      DwmSetWindowAttribute(hwnd, DWMWA_HAS_ICONIC_BITMAP, &value,
+                            sizeof(value));
+      DwmInvalidateIconicBitmaps(hwnd);
+    }
     return 0;
   }
 
-  if (message == WM_ACTIVATE) {
+  if (message == WM_DWMSENDICONICTHUMBNAIL) {
+    const int max_width = HIWORD(lparam);
+    const int max_height = LOWORD(lparam);
+    HBITMAP bitmap = CreateCoverThumbnailBitmap(max_width, max_height);
+    if (bitmap) {
+      DwmSetIconicThumbnail(hwnd, bitmap, 0);
+      DeleteObject(bitmap);
+    }
+    return 0;
+  }
+
+  if (message == WM_DWMSENDICONICLIVEPREVIEWBITMAP) {
+    SendLivePreviewBitmap(hwnd);
+    return 0;
+  }
+
+  if (message == WM_SYSCOMMAND) {
+    if ((wparam & 0xFFF0) == SC_MINIMIZE) {
+      CacheLivePreviewSnapshot(hwnd);
+    }
+  } else if (message == WM_SIZE) {
+    if (wparam == SIZE_RESTORED || wparam == SIZE_MAXIMIZED) {
+      ClearLivePreviewSnapshot();
+    }
+  } else if (message == WM_ACTIVATE) {
     if (LOWORD(wparam) != WA_INACTIVE) {
+      ClearLivePreviewSnapshot();
       HWND child = GetChildContent();
       if (child != nullptr) {
         SetFocus(child);
         ImmAssociateContextEx(child, nullptr, IACE_DEFAULT);
       }
       ImmAssociateContextEx(hwnd, nullptr, IACE_DEFAULT);
+    } else {
+      CacheLivePreviewSnapshot(hwnd);
     }
   } else if (message == WM_SETFOCUS) {
     HWND child = GetChildContent();
@@ -748,15 +852,89 @@ void FlutterWindow::SetupMediaChannel() {
           return;
         }
         if (call.method_name() == "updatePlayback") {
+          std::string title;
+          std::string artist;
           if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
             const auto it = args->find(flutter::EncodableValue("isPlaying"));
             if (it != args->end()) {
               is_playing_ = std::get<bool>(it->second);
               g_lyric.playing = is_playing_;
             }
+            const auto title_it = args->find(flutter::EncodableValue("title"));
+            if (title_it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&title_it->second)) {
+                title = *value;
+              }
+            }
+            const auto artist_it = args->find(flutter::EncodableValue("artist"));
+            if (artist_it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&artist_it->second)) {
+                artist = *value;
+              }
+            }
           }
+          const std::wstring wide_title = Utf8ToWide(title);
+          const std::wstring wide_artist = Utf8ToWide(artist);
+          UpdateWindowTitle(wide_title, wide_artist);
+          const bool has_song = !wide_title.empty();
+          if (!has_song) {
+            cover_bgra_.clear();
+            cover_width_ = 0;
+            cover_height_ = 0;
+          }
+          SetTaskbarThumbnailEnabled(has_song);
           UpdateThumbar();
           if (g_lyric.window) RenderDesktopLyricWindow(g_lyric.window);
+          result->Success();
+          return;
+        }
+        if (call.method_name() == "updateCover") {
+          int width = 0;
+          int height = 0;
+          std::vector<uint8_t> rgba;
+          if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+            if (const auto w_it = args->find(flutter::EncodableValue("width"));
+                w_it != args->end()) {
+              if (const auto* v = std::get_if<int32_t>(&w_it->second)) {
+                width = *v;
+              }
+            }
+            if (const auto h_it = args->find(flutter::EncodableValue("height"));
+                h_it != args->end()) {
+              if (const auto* v = std::get_if<int32_t>(&h_it->second)) {
+                height = *v;
+              }
+            }
+            if (const auto rgba_it = args->find(flutter::EncodableValue("rgba"));
+                rgba_it != args->end()) {
+              if (const auto* bytes =
+                      std::get_if<std::vector<uint8_t>>(&rgba_it->second)) {
+                rgba = *bytes;
+              }
+            }
+          }
+          const size_t expected =
+              (width > 0 && height > 0)
+                  ? static_cast<size_t>(width) * static_cast<size_t>(height) * 4
+                  : 0;
+          if (expected > 0 && rgba.size() == expected) {
+            cover_bgra_.resize(expected);
+            for (size_t i = 0; i < expected; i += 4) {
+              cover_bgra_[i + 0] = rgba[i + 2];
+              cover_bgra_[i + 1] = rgba[i + 1];
+              cover_bgra_[i + 2] = rgba[i + 0];
+              cover_bgra_[i + 3] = rgba[i + 3];
+            }
+            cover_width_ = width;
+            cover_height_ = height;
+          } else {
+            cover_bgra_.clear();
+            cover_width_ = 0;
+            cover_height_ = 0;
+          }
+          if (iconic_thumbnail_enabled_ && GetHandle()) {
+            DwmInvalidateIconicBitmaps(GetHandle());
+          }
           result->Success();
           return;
         }
@@ -877,6 +1055,23 @@ void FlutterWindow::SetupMediaChannel() {
           result->Success();
           return;
         }
+        if (call.method_name() == "setAccentColor") {
+          unsigned int value = accent_argb_;
+          bool valid = false;
+          if (const auto* argb_32 = std::get_if<int32_t>(call.arguments())) {
+            value = static_cast<unsigned int>(*argb_32);
+            valid = true;
+          } else if (const auto* argb_64 =
+                         std::get_if<int64_t>(call.arguments())) {
+            value = static_cast<unsigned int>(*argb_64);
+            valid = true;
+          }
+          if (valid) {
+            UpdateAccentColor(value);
+          }
+          result->Success();
+          return;
+        }
         if (call.method_name() == "dispose") {
           DisposeWindowsMedia();
           result->Success();
@@ -891,16 +1086,18 @@ void FlutterWindow::SetupThumbar() {
     if (FAILED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER,
                                 IID_PPV_ARGS(&taskbar_)))) return;
     if (FAILED(taskbar_->HrInit())) return;
-    previous_icon_ = CreateMediaIcon(0);
-    play_icon_ = CreateMediaIcon(1);
-    pause_icon_ = CreateMediaIcon(2);
-    next_icon_ = CreateMediaIcon(3);
+    previous_icon_ = CreateMediaIcon(0, accent_argb_);
+    play_icon_ = CreateMediaIcon(1, accent_argb_);
+    pause_icon_ = CreateMediaIcon(2, accent_argb_);
+    next_icon_ = CreateMediaIcon(3, accent_argb_);
   }
   if (thumbar_added_) return;
   THUMBBUTTON buttons[3] = {};
   const UINT ids[3] = {kPreviousButton, kPlayButton, kNextButton};
-  HICON icons[3] = {previous_icon_, play_icon_, next_icon_};
-  const wchar_t* tips[3] = {L"上一首", L"播放", L"下一首"};
+  HICON icons[3] = {
+      previous_icon_, is_playing_ ? pause_icon_ : play_icon_, next_icon_};
+  const wchar_t* tips[3] = {
+      L"上一首", is_playing_ ? L"暂停" : L"播放", L"下一首"};
   for (int i = 0; i < 3; ++i) {
     buttons[i].dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS;
     buttons[i].iId = ids[i];
@@ -920,6 +1117,321 @@ void FlutterWindow::UpdateThumbar() {
   button.hIcon = is_playing_ ? pause_icon_ : play_icon_;
   wcscpy_s(button.szTip, is_playing_ ? L"暂停" : L"播放");
   taskbar_->ThumbBarUpdateButtons(GetHandle(), 1, &button);
+}
+
+void FlutterWindow::UpdateAccentColor(unsigned int argb) {
+  const unsigned int next_argb = (argb & 0x00FFFFFFu) | 0xFF000000u;
+  if (next_argb == accent_argb_) return;
+  accent_argb_ = next_argb;
+
+  if (taskbar_) {
+    for (HICON icon : {previous_icon_, play_icon_, pause_icon_, next_icon_}) {
+      if (icon) DestroyIcon(icon);
+    }
+    previous_icon_ = CreateMediaIcon(0, accent_argb_);
+    play_icon_ = CreateMediaIcon(1, accent_argb_);
+    pause_icon_ = CreateMediaIcon(2, accent_argb_);
+    next_icon_ = CreateMediaIcon(3, accent_argb_);
+
+    if (thumbar_added_) {
+      THUMBBUTTON buttons[3] = {};
+      const UINT ids[3] = {kPreviousButton, kPlayButton, kNextButton};
+      HICON icons[3] = {
+          previous_icon_, is_playing_ ? pause_icon_ : play_icon_, next_icon_};
+      const wchar_t* tips[3] = {
+          L"上一首", is_playing_ ? L"暂停" : L"播放", L"下一首"};
+      for (int i = 0; i < 3; ++i) {
+        buttons[i].dwMask = THB_ICON | THB_TOOLTIP;
+        buttons[i].iId = ids[i];
+        buttons[i].hIcon = icons[i];
+        wcscpy_s(buttons[i].szTip, tips[i]);
+      }
+      taskbar_->ThumbBarUpdateButtons(GetHandle(), 3, buttons);
+    }
+  }
+
+  if (iconic_thumbnail_enabled_ && cover_bgra_.empty() && GetHandle()) {
+    DwmInvalidateIconicBitmaps(GetHandle());
+  }
+}
+
+void FlutterWindow::UpdateWindowTitle(const std::wstring& title,
+                                      const std::wstring& artist) {
+  HWND hwnd = GetHandle();
+  if (!hwnd) return;
+  std::wstring next_title;
+  if (!title.empty()) {
+    next_title = artist.empty() ? title : (title + L" - " + artist);
+  } else {
+    next_title = L"晴听音乐";
+  }
+  if (next_title == window_title_) return;
+  window_title_ = next_title;
+  SetWindowTextW(hwnd, window_title_.c_str());
+}
+
+void FlutterWindow::SetTaskbarThumbnailEnabled(bool enabled) {
+  HWND hwnd = GetHandle();
+  if (!hwnd || iconic_thumbnail_enabled_ == enabled) return;
+  BOOL value = enabled ? TRUE : FALSE;
+  DwmSetWindowAttribute(hwnd, DWMWA_FORCE_ICONIC_REPRESENTATION, &value,
+                        sizeof(value));
+  DwmSetWindowAttribute(hwnd, DWMWA_HAS_ICONIC_BITMAP, &value, sizeof(value));
+  iconic_thumbnail_enabled_ = enabled;
+  if (enabled) {
+    DwmInvalidateIconicBitmaps(hwnd);
+  }
+}
+
+HBITMAP FlutterWindow::CreateCoverThumbnailBitmap(int max_width,
+                                                  int max_height) {
+  if (max_width <= 0 || max_height <= 0) return nullptr;
+  EnsureGdiplusInitialized();
+
+  const int side = std::min(max_width, max_height);
+  const int width = side;
+  const int height = side;
+  void* bits = nullptr;
+  HBITMAP bitmap = CreateTopDown32Dib(width, height, &bits);
+  if (!bitmap || !bits) {
+    if (bitmap) DeleteObject(bitmap);
+    return nullptr;
+  }
+
+  Gdiplus::Bitmap target(width, height, width * 4, PixelFormat32bppPARGB,
+                         static_cast<BYTE*>(bits));
+  Gdiplus::Graphics graphics(&target);
+  graphics.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
+  graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+  graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
+
+  const bool has_cover =
+      !cover_bgra_.empty() && cover_width_ > 0 && cover_height_ > 0 &&
+      cover_bgra_.size() ==
+          static_cast<size_t>(cover_width_) * cover_height_ * 4;
+
+  if (has_cover) {
+    Gdiplus::SolidBrush base_brush(Gdiplus::Color(255, 17, 22, 31));
+    graphics.FillRectangle(&base_brush, 0, 0, width, height);
+
+    Gdiplus::Bitmap cover(cover_width_, cover_height_, cover_width_ * 4,
+                          PixelFormat32bppARGB, cover_bgra_.data());
+    DrawImageAspectFill(
+        graphics, cover,
+        Gdiplus::RectF(0.0f, 0.0f, static_cast<float>(width),
+                       static_cast<float>(height)));
+
+    Gdiplus::Pen border_pen(Gdiplus::Color(48, 255, 255, 255), 1.0f);
+    graphics.DrawRectangle(&border_pen, 0.5f, 0.5f, width - 1.0f, height - 1.0f);
+  } else {
+    Gdiplus::LinearGradientBrush bg_gradient(
+        Gdiplus::Point(0, 0), Gdiplus::Point(width, height),
+        Gdiplus::Color(255, 20, 26, 38), Gdiplus::Color(255, 30, 41, 59));
+    graphics.FillRectangle(&bg_gradient, 0, 0, width, height);
+
+    Gdiplus::Pen border_pen(Gdiplus::Color(48, 255, 255, 255), 1.0f);
+    graphics.DrawRectangle(&border_pen, 0.5f, 0.5f, width - 1.0f, height - 1.0f);
+
+    const BYTE r = static_cast<BYTE>((accent_argb_ >> 16) & 0xFF);
+    const BYTE g = static_cast<BYTE>((accent_argb_ >> 8) & 0xFF);
+    const BYTE b = static_cast<BYTE>(accent_argb_ & 0xFF);
+    Gdiplus::FontFamily icon_family(L"Segoe MDL2 Assets");
+    Gdiplus::Font icon_font(&icon_family, static_cast<float>(side) * 0.42f,
+                            Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+    Gdiplus::StringFormat center_format;
+    center_format.SetAlignment(Gdiplus::StringAlignmentCenter);
+    center_format.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+    Gdiplus::SolidBrush icon_brush(Gdiplus::Color(235, r, g, b));
+    graphics.DrawString(
+        L"\xE8D6", -1, &icon_font,
+        Gdiplus::RectF(0.0f, 0.0f, static_cast<float>(width),
+                       static_cast<float>(height)),
+        &center_format, &icon_brush);
+  }
+
+  return bitmap;
+}
+
+namespace {
+bool CaptureClientPixels(HWND hwnd, std::vector<uint32_t>& out_pixels,
+                         int& out_width, int& out_height, POINT& out_offset) {
+  if (!hwnd || !IsWindowVisible(hwnd) || IsIconic(hwnd)) return false;
+  RECT frame_rect = {};
+  RECT client_rect = {};
+  if (!GetClientRect(hwnd, &client_rect)) {
+    return false;
+  }
+  const int width = client_rect.right - client_rect.left;
+  const int height = client_rect.bottom - client_rect.top;
+  if (width <= 0 || height <= 0) return false;
+
+  POINT client_tl = {0, 0};
+  ClientToScreen(hwnd, &client_tl);
+  if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS,
+                                      &frame_rect, sizeof(frame_rect)))) {
+    out_offset = {std::max(0L, client_tl.x - frame_rect.left),
+                  std::max(0L, client_tl.y - frame_rect.top)};
+  } else {
+    out_offset = {0, 0};
+  }
+
+  void* bits = nullptr;
+  HBITMAP bitmap = CreateTopDown32Dib(width, height, &bits);
+  if (!bitmap || !bits) {
+    if (bitmap) DeleteObject(bitmap);
+    return false;
+  }
+
+  HDC screen = GetDC(hwnd);
+  HDC mem_dc = CreateCompatibleDC(screen);
+  HGDIOBJ old = SelectObject(mem_dc, bitmap);
+  const BOOL captured =
+      PrintWindow(hwnd, mem_dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT);
+  SelectObject(mem_dc, old);
+  DeleteDC(mem_dc);
+  ReleaseDC(hwnd, screen);
+
+  if (!captured) {
+    DeleteObject(bitmap);
+    return false;
+  }
+
+  const size_t count = static_cast<size_t>(width) * static_cast<size_t>(height);
+  const auto* src = static_cast<const uint32_t*>(bits);
+  bool has_content = false;
+  const size_t step = std::max<size_t>(1, count / 1024);
+  for (size_t i = 0; i < count; i += step) {
+    if ((src[i] & 0x00FFFFFFu) != 0) {
+      has_content = true;
+      break;
+    }
+  }
+  if (!has_content) {
+    DeleteObject(bitmap);
+    return false;
+  }
+
+  out_pixels.resize(count);
+  for (size_t i = 0; i < count; ++i) {
+    out_pixels[i] = src[i] | 0xFF000000u;
+  }
+  out_width = width;
+  out_height = height;
+  DeleteObject(bitmap);
+  return true;
+}
+
+HBITMAP CreateDibFromPixels(const std::vector<uint32_t>& pixels, int width,
+                            int height) {
+  if (width <= 0 || height <= 0 ||
+      pixels.size() != static_cast<size_t>(width) * static_cast<size_t>(height)) {
+    return nullptr;
+  }
+  void* bits = nullptr;
+  HBITMAP bitmap = CreateTopDown32Dib(width, height, &bits);
+  if (!bitmap || !bits) {
+    if (bitmap) DeleteObject(bitmap);
+    return nullptr;
+  }
+  std::memcpy(bits, pixels.data(), pixels.size() * sizeof(uint32_t));
+  return bitmap;
+}
+
+HBITMAP CreateScaledDibFromPixels(const std::vector<uint32_t>& pixels,
+                                  int src_w, int src_h, int dst_w, int dst_h) {
+  if (src_w <= 0 || src_h <= 0 || dst_w <= 0 || dst_h <= 0 ||
+      pixels.size() != static_cast<size_t>(src_w) * static_cast<size_t>(src_h)) {
+    return nullptr;
+  }
+  void* bits = nullptr;
+  HBITMAP bitmap = CreateTopDown32Dib(dst_w, dst_h, &bits);
+  if (!bitmap || !bits) {
+    if (bitmap) DeleteObject(bitmap);
+    return nullptr;
+  }
+  Gdiplus::Bitmap src(
+      src_w, src_h, src_w * 4, PixelFormat32bppPARGB,
+      const_cast<BYTE*>(reinterpret_cast<const BYTE*>(pixels.data())));
+  Gdiplus::Bitmap dst(dst_w, dst_h, dst_w * 4, PixelFormat32bppPARGB,
+                      static_cast<BYTE*>(bits));
+  Gdiplus::Graphics g(&dst);
+  g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBilinear);
+  g.DrawImage(&src, Gdiplus::RectF(0.0f, 0.0f, static_cast<float>(dst_w),
+                                   static_cast<float>(dst_h)));
+  return bitmap;
+}
+}  // namespace
+
+void FlutterWindow::CacheLivePreviewSnapshot(HWND hwnd) {
+  if (!iconic_thumbnail_enabled_) return;
+  std::vector<uint32_t> pixels;
+  int width = 0;
+  int height = 0;
+  POINT offset = {0, 0};
+  if (CaptureClientPixels(hwnd, pixels, width, height, offset)) {
+    cached_preview_pixels_ = std::move(pixels);
+    cached_preview_width_ = width;
+    cached_preview_height_ = height;
+    cached_preview_offset_ = offset;
+  }
+}
+
+void FlutterWindow::ClearLivePreviewSnapshot() {
+  std::vector<uint32_t>().swap(cached_preview_pixels_);
+  cached_preview_width_ = 0;
+  cached_preview_height_ = 0;
+  cached_preview_offset_ = {0, 0};
+}
+
+void FlutterWindow::SendLivePreviewBitmap(HWND hwnd) {
+  std::vector<uint32_t> live_pixels;
+  int width = 0;
+  int height = 0;
+  POINT offset = {0, 0};
+  if (CaptureClientPixels(hwnd, live_pixels, width, height, offset)) {
+    HBITMAP bitmap = CreateDibFromPixels(live_pixels, width, height);
+    if (bitmap) {
+      DwmSetIconicLivePreviewBitmap(hwnd, bitmap, &offset, 0);
+      DeleteObject(bitmap);
+    }
+    return;
+  }
+
+  if (cached_preview_pixels_.empty() || cached_preview_width_ <= 0 ||
+      cached_preview_height_ <= 0) {
+    return;
+  }
+
+  HBITMAP bitmap = CreateDibFromPixels(
+      cached_preview_pixels_, cached_preview_width_, cached_preview_height_);
+  if (!bitmap) return;
+  POINT cached_offset = cached_preview_offset_;
+  const HRESULT hr =
+      DwmSetIconicLivePreviewBitmap(hwnd, bitmap, &cached_offset, 0);
+  DeleteObject(bitmap);
+
+  if (FAILED(hr)) {
+    WINDOWPLACEMENT placement = {sizeof(placement)};
+    if (GetWindowPlacement(hwnd, &placement)) {
+      const int normal_w =
+          (placement.rcNormalPosition.right - placement.rcNormalPosition.left) -
+          16;
+      const int normal_h =
+          (placement.rcNormalPosition.bottom - placement.rcNormalPosition.top) -
+          8;
+      if (normal_w > 0 && normal_h > 0) {
+        EnsureGdiplusInitialized();
+        HBITMAP scaled = CreateScaledDibFromPixels(
+            cached_preview_pixels_, cached_preview_width_,
+            cached_preview_height_, normal_w, normal_h);
+        if (scaled) {
+          POINT zero_offset = {0, 0};
+          DwmSetIconicLivePreviewBitmap(hwnd, scaled, &zero_offset, 0);
+          DeleteObject(scaled);
+        }
+      }
+    }
+  }
 }
 
 void FlutterWindow::RegisterGlobalMediaHotkeys() {
@@ -973,6 +1485,7 @@ void FlutterWindow::SendMediaActionWithValue(
 }
 
 void FlutterWindow::DisposeWindowsMedia() {
+  ClearLivePreviewSnapshot();
   UnregisterGlobalMediaHotkeys();
   if (g_lyric.window) {
     DestroyWindow(g_lyric.window);

@@ -54,6 +54,24 @@ class WindowsMediaBridge {
     });
   }
 
+  Future<void> updateCover({
+    Uint8List? rgbaBytes,
+    int width = 0,
+    int height = 0,
+  }) async {
+    if (!Platform.isWindows) return;
+    await _channel.invokeMethod<void>('updateCover', {
+      'width': width,
+      'height': height,
+      'rgba': rgbaBytes ?? Uint8List(0),
+    });
+  }
+
+  Future<void> setAccentColor(int argb) async {
+    if (!Platform.isWindows) return;
+    await _channel.invokeMethod<void>('setAccentColor', argb);
+  }
+
   Future<void> setDesktopLyricsVisible(bool visible) async {
     if (!Platform.isWindows) return;
     await _channel.invokeMethod<void>('showDesktopLyrics', visible);

@@ -122,6 +122,10 @@ class _MusicShellState extends State<MusicShell>
   Timer? _desktopLyricsTimer;
   bool _desktopLyricsSyncing = false;
   String? _lastCoverAccentSongId;
+  String? _lastTaskbarCoverKey;
+  int _taskbarCoverEpoch = 0;
+  String? _lastTrayTooltip;
+  int? _lastTaskbarAccentArgb;
   bool _isFmSession = false;
   String? _lastFmSyncSongId;
   PlaybackMode? _playbackModeBeforeFm;
@@ -188,25 +192,29 @@ class _MusicShellState extends State<MusicShell>
     playerController.progress.addListener(_handlePlayerProgress);
     if (Platform.isWindows && widget.enableWindowControls) {
       unawaited(
-        _windowsMediaBridge.initialize(
-          onPrevious: playerController.playPrevious,
-          onTogglePlay: playerController.togglePlay,
-          onNext: playerController.playNext,
-          onDesktopLyricsClosed: () async {
-            if (mounted) setState(() => _desktopLyricsVisible = false);
-          },
-          onDesktopLyricsLockChanged: (locked) async {
-            if (!mounted) return;
-            setState(() => _desktopLyricsLocked = locked);
-            await _preferences.write('desktopLyricsLocked', locked);
-          },
-          onDesktopLyricsFontSizeChanged: (fontSize) async {
-            if (!mounted) return;
-            final value = fontSize.clamp(20.0, 44.0);
-            setState(() => _desktopLyricsFontSize = value);
-            await _preferences.write('desktopLyricsFontSize', value);
-          },
-        ),
+        _windowsMediaBridge
+            .initialize(
+              onPrevious: playerController.playPrevious,
+              onTogglePlay: playerController.togglePlay,
+              onNext: playerController.playNext,
+              onDesktopLyricsClosed: () async {
+                if (mounted) setState(() => _desktopLyricsVisible = false);
+              },
+              onDesktopLyricsLockChanged: (locked) async {
+                if (!mounted) return;
+                setState(() => _desktopLyricsLocked = locked);
+                await _preferences.write('desktopLyricsLocked', locked);
+              },
+              onDesktopLyricsFontSizeChanged: (fontSize) async {
+                if (!mounted) return;
+                final value = fontSize.clamp(20.0, 44.0);
+                setState(() => _desktopLyricsFontSize = value);
+                await _preferences.write('desktopLyricsFontSize', value);
+              },
+            )
+            .then((_) {
+              if (mounted) _syncTaskbarAccent(force: true);
+            }),
       );
     }
     if (Platform.isWindows && widget.enableWindowControls) {
@@ -400,8 +408,17 @@ class _MusicShellState extends State<MusicShell>
     } else {
       _lastCoverAccentSongId = null;
     }
+    _syncTaskbarAccent();
     _scheduleDesktopLyricsSync(immediate: true);
     _refresh();
+  }
+
+  void _syncTaskbarAccent({bool force = false}) {
+    if (!Platform.isWindows || !widget.enableWindowControls) return;
+    final argb = AppColors.seedColor.toARGB32();
+    if (!force && argb == _lastTaskbarAccentArgb) return;
+    _lastTaskbarAccentArgb = argb;
+    unawaited(_windowsMediaBridge.setAccentColor(argb).catchError((_) {}));
   }
 
   Future<void> _syncCoverAccent({bool force = false}) async {
@@ -422,6 +439,45 @@ class _MusicShellState extends State<MusicShell>
       return;
     }
     theme.applyCoverAccent(color);
+  }
+
+  Future<void> _syncTaskbarMedia(Song? song) async {
+    if (!Platform.isWindows || !widget.enableWindowControls) return;
+    final title = song?.title.trim() ?? '';
+    final artist = song?.artist.trim() ?? '';
+    final tooltip = title.isEmpty
+        ? '晴听音乐'
+        : artist.isEmpty
+        ? title
+        : '$title - $artist';
+    final clampedTooltip = tooltip.length > 60
+        ? '${tooltip.substring(0, 57)}...'
+        : tooltip;
+    if (clampedTooltip != _lastTrayTooltip) {
+      _lastTrayTooltip = clampedTooltip;
+      unawaited(
+        trayManager.setToolTip(clampedTooltip).catchError((_) {}),
+      );
+    }
+
+    final cover = song?.coverUrl?.trim() ?? '';
+    final coverKey = song == null ? null : '${song.id}|$cover';
+    if (coverKey == _lastTaskbarCoverKey) return;
+    _lastTaskbarCoverKey = coverKey;
+    final epoch = ++_taskbarCoverEpoch;
+    if (cover.isEmpty) {
+      await _windowsMediaBridge.updateCover();
+      return;
+    }
+    unawaited(_windowsMediaBridge.updateCover());
+    final decoded = await CoverPaletteService.decodeRgbaThumbnail(cover);
+    if (!mounted || epoch != _taskbarCoverEpoch) return;
+    if (decoded == null) return;
+    await _windowsMediaBridge.updateCover(
+      rgbaBytes: decoded.rgba,
+      width: decoded.width,
+      height: decoded.height,
+    );
   }
 
   Future<void> _setCloseToTray(bool value) async {
@@ -732,13 +788,16 @@ class _MusicShellState extends State<MusicShell>
     _lastShellSongId = song?.id;
     _lastShellPlaying = playerController.isPlaying;
     if (shouldRefreshShell) {
-      unawaited(
-        _windowsMediaBridge.updatePlayback(
-          isPlaying: playerController.isPlaying,
-          title: song?.title ?? '',
-          artist: song?.artist ?? '',
-        ),
-      );
+      if (Platform.isWindows && widget.enableWindowControls) {
+        unawaited(
+          _windowsMediaBridge.updatePlayback(
+            isPlaying: playerController.isPlaying,
+            title: song?.title ?? '',
+            artist: song?.artist ?? '',
+          ),
+        );
+      }
+      unawaited(_syncTaskbarMedia(song));
       unawaited(_syncCoverAccent());
       final cover = song?.coverUrl?.trim() ?? '';
       if (cover.isNotEmpty) {
@@ -751,6 +810,12 @@ class _MusicShellState extends State<MusicShell>
             ),
           );
         }
+      }
+    } else if (song != null) {
+      final cover = song.coverUrl?.trim() ?? '';
+      final coverKey = '${song.id}|$cover';
+      if (coverKey != _lastTaskbarCoverKey) {
+        unawaited(_syncTaskbarMedia(song));
       }
     }
     final key = song == null ? null : _lyricCacheKey(song);

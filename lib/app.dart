@@ -42,7 +42,7 @@ class _QingTingMusicAppState extends State<QingTingMusicApp> {
     return AnimatedBuilder(
       animation: themeController,
       builder: (context, _) => MaterialApp(
-        title: 'QingTingMusic',
+        title: '晴听音乐',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,

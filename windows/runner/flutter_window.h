@@ -6,8 +6,11 @@
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 
+#include <cstdint>
 #include <memory>
 #include <shobjidl.h>
+#include <string>
+#include <vector>
 
 #include "win32_window.h"
 
@@ -52,10 +55,28 @@ class FlutterWindow : public Win32Window {
 
   ULONGLONG last_media_action_tick_ = 0;
   bool hotkeys_registered_ = false;
+  bool iconic_thumbnail_enabled_ = false;
+  unsigned int accent_argb_ = 0xFF2788F5;
+  std::wstring window_title_;
+  std::vector<uint8_t> cover_bgra_;
+  int cover_width_ = 0;
+  int cover_height_ = 0;
+  std::vector<uint32_t> cached_preview_pixels_;
+  int cached_preview_width_ = 0;
+  int cached_preview_height_ = 0;
+  POINT cached_preview_offset_ = {0, 0};
 
   void SetupMediaChannel();
   void SetupThumbar();
   void UpdateThumbar();
+  void UpdateAccentColor(unsigned int argb);
+  void UpdateWindowTitle(const std::wstring& title,
+                         const std::wstring& artist);
+  void SetTaskbarThumbnailEnabled(bool enabled);
+  HBITMAP CreateCoverThumbnailBitmap(int max_width, int max_height);
+  void CacheLivePreviewSnapshot(HWND hwnd);
+  void ClearLivePreviewSnapshot();
+  void SendLivePreviewBitmap(HWND hwnd);
   void RegisterGlobalMediaHotkeys();
   void UnregisterGlobalMediaHotkeys();
   void SendMediaAction(const char* action);
