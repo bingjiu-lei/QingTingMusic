@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
@@ -54,14 +57,16 @@ class SearchPage extends StatefulWidget {
 class _SearchPageState extends State<SearchPage> {
   late final TextEditingController _textController;
   late final FocusNode _focusNode;
+  Timer? _searchTransitionTimer;
+  bool _isTransitioningToSearch = false;
+  bool _suppressTextListener = false;
 
   @override
   void initState() {
     super.initState();
     _textController = TextEditingController(text: widget.controller.keyword);
     _textController.addListener(_handleTextControllerChanged);
-    _focusNode = FocusNode(debugLabel: 'SearchFieldFocusNode')
-      ..addListener(_handleFocusChanged);
+    _focusNode = FocusNode(debugLabel: 'SearchFieldFocusNode');
   }
 
   @override
@@ -77,11 +82,42 @@ class _SearchPageState extends State<SearchPage> {
     }
   }
 
-  void _handleFocusChanged() {
-    if (mounted) setState(() {});
+  void _setSearchText(String value) {
+    _suppressTextListener = true;
+    _textController.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+    _suppressTextListener = false;
+  }
+
+  void _triggerSearch(Future<void> Function() action, {String? fillText}) {
+    final effectiveText = (fillText ?? _textController.text).trim();
+    if (effectiveText.isEmpty) return;
+    if (fillText != null) {
+      _setSearchText(fillText);
+    }
+    _searchTransitionTimer?.cancel();
+    if (widget.controller.hasSearched) {
+      _isTransitioningToSearch = false;
+      setState(() {});
+      unawaited(action());
+      return;
+    }
+    setState(() => _isTransitioningToSearch = true);
+    _searchTransitionTimer = Timer(const Duration(milliseconds: 140), () {
+      if (!mounted) return;
+      _isTransitioningToSearch = false;
+      unawaited(action());
+      if (!widget.controller.hasSearched && mounted) {
+        setState(() {});
+      }
+    });
   }
 
   void _clearSearch() {
+    _searchTransitionTimer?.cancel();
+    _isTransitioningToSearch = false;
     _textController.clear();
     if (widget.controller.keyword.isNotEmpty) {
       widget.controller.updateKeyword('');
@@ -91,6 +127,7 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   void _handleTextControllerChanged() {
+    if (_suppressTextListener) return;
     // IME 正在组词时，TextEditingValue 会带有非空的 composing 区间。
     // 此时不能同步搜索状态：Windows 候选窗仍依赖这次组合输入，
     // 任何搜索状态变更都会让结果区和父级监听器重建，偶发打断候选窗。
@@ -99,12 +136,15 @@ class _SearchPageState extends State<SearchPage> {
     if (composing.isValid && !composing.isCollapsed) return;
     if (value.text == widget.controller.keyword) return;
 
+    _searchTransitionTimer?.cancel();
+    _isTransitioningToSearch = false;
     widget.controller.updateKeyword(value.text);
     if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _searchTransitionTimer?.cancel();
     _textController.removeListener(_handleTextControllerChanged);
     _textController.dispose();
     _focusNode.dispose();
@@ -119,73 +159,94 @@ class _SearchPageState extends State<SearchPage> {
             _focusNode.requestFocus(),
         const SingleActivator(LogicalKeyboardKey.escape): _clearSearch,
       },
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 6, 14, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            // 输入框在 IME 组合期间必须保持稳定，不随搜索结果、联想状态重建。
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 900),
-              child: _searchField(),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final searchField = _searchField();
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(8, 6, 14, 12),
+            child: AnimatedBuilder(
+              animation: widget.controller,
+              child: searchField,
+              builder: (context, field) {
+                const barTransitionDuration = Duration(milliseconds: 280);
+                const barTransitionCurve = Curves.fastOutSlowIn;
+                final showSearchedLayout =
+                    widget.controller.hasSearched || _isTransitioningToSearch;
+                final isIdle =
+                    !showSearchedLayout &&
+                    widget.controller.keyword.trim().isEmpty;
+                final topGap = showSearchedLayout
+                    ? 0.0
+                    : (isIdle
+                          ? math.min(
+                              76.0,
+                              math.max(24.0, constraints.maxHeight * 0.11),
+                            )
+                          : 16.0);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    // 输入框在 IME 组合期间必须保持稳定，不随搜索结果、联想状态重建。
+                    AnimatedPadding(
+                      duration: barTransitionDuration,
+                      curve: barTransitionCurve,
+                      padding: EdgeInsets.only(top: topGap),
+                      child: AnimatedContainer(
+                        duration: barTransitionDuration,
+                        curve: barTransitionCurve,
+                        constraints: BoxConstraints(
+                          maxWidth: showSearchedLayout ? 900 : 640,
+                        ),
+                        child: field,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Expanded(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1120),
+                        child: AnimatedSwitcher(
+                          duration: AppMotion.normal,
+                          switchInCurve: AppMotion.curve,
+                          switchOutCurve: Curves.easeInCubic,
+                          child: _content(),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
-            const SizedBox(height: 16),
-            Expanded(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1120),
-                child: AnimatedBuilder(
-                  animation: widget.controller,
-                  builder: (context, _) => AnimatedSwitcher(
-                    duration: AppMotion.normal,
-                    switchInCurve: AppMotion.curve,
-                    switchOutCurve: Curves.easeInCubic,
-                    child: _content(),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
 
   Widget _searchField() {
-    final focused = _focusNode.hasFocus;
     final isDark = AppColors.isDark;
-    return AnimatedContainer(
-      duration: AppMotion.fast,
-      curve: AppMotion.curve,
+    return Container(
       decoration: BoxDecoration(
-        color: focused
-            ? AppColors.primary.withValues(alpha: isDark ? 0.08 : 0.04)
-            : AppGlass.surface,
+        color: AppColors.primary.withValues(alpha: isDark ? 0.08 : 0.04),
         borderRadius: BorderRadius.circular(AppRadius.pill),
         border: Border.all(
-          color: focused
-              ? AppColors.primary.withValues(alpha: isDark ? 0.42 : 0.28)
-              : AppColors.primary.withValues(alpha: isDark ? 0.14 : 0.08),
+          color: AppColors.primary.withValues(alpha: isDark ? 0.42 : 0.28),
           width: 1,
         ),
-        boxShadow: focused
-            ? [
-                BoxShadow(
-                  color: AppColors.primary.withValues(
-                    alpha: isDark ? 0.14 : 0.07,
-                  ),
-                  blurRadius: 10,
-                  offset: const Offset(0, 2),
-                ),
-              ]
-            : (isDark ? null : AppShadows.soft),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primary.withValues(alpha: isDark ? 0.14 : 0.07),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: TextField(
         controller: _textController,
         focusNode: _focusNode,
         autofocus: true,
         textInputAction: TextInputAction.search,
-        onTap: () => setState(() {}),
-        onSubmitted: widget.controller.search,
+        onSubmitted: (value) =>
+            _triggerSearch(() => widget.controller.search(value)),
         style: AppTypography.style(15.5, 600, color: AppColors.text),
         decoration: InputDecoration(
           hintText: '搜索歌曲、歌单、歌手或专辑...',
@@ -194,7 +255,7 @@ class _SearchPageState extends State<SearchPage> {
             padding: const EdgeInsets.only(left: 12, right: 4),
             child: Icon(
               Icons.search_rounded,
-              color: focused ? AppColors.primary : AppColors.muted,
+              color: AppColors.primary,
               size: 22,
             ),
           ),
@@ -244,6 +305,10 @@ class _SearchPageState extends State<SearchPage> {
 
   Widget _content() {
     final controller = widget.controller;
+    if (_isTransitioningToSearch && !controller.hasSearched) {
+      return const SizedBox.shrink(key: ValueKey('search-transition'));
+    }
+
     if (controller.hasSearched) {
       return _SearchResults(
         key: const ValueKey('search-results'),
@@ -268,26 +333,16 @@ class _SearchPageState extends State<SearchPage> {
       return _Suggestions(
         key: const ValueKey('search-suggestions'),
         values: controller.suggestions,
-        onSelected: (value) {
-          _textController.text = value;
-          _textController.selection = TextSelection.collapsed(
-            offset: value.length,
-          );
-          controller.search(value);
-        },
+        onSelected: (value) =>
+            _triggerSearch(() => controller.search(value), fillText: value),
       );
     }
 
     return _SearchHistory(
       key: const ValueKey('search-history'),
       values: controller.history,
-      onSelected: (value) {
-        _textController.text = value;
-        _textController.selection = TextSelection.collapsed(
-          offset: value.length,
-        );
-        controller.useHistory(value);
-      },
+      onSelected: (value) =>
+          _triggerSearch(() => controller.useHistory(value), fillText: value),
       onRemove: controller.removeHistory,
       onClear: controller.clearHistory,
     );
@@ -299,20 +354,20 @@ class _SearchPromptShell extends StatelessWidget {
     required this.title,
     required this.icon,
     required this.child,
-    this.trailing,
+    this.maxWidth = 900,
   });
 
   final String title;
   final IconData icon;
   final Widget child;
-  final Widget? trailing;
+  final double maxWidth;
 
   @override
   Widget build(BuildContext context) {
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 900),
+        constraints: BoxConstraints(maxWidth: maxWidth),
         child: GlassSurface(
           radius: AppRadius.xl,
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
@@ -334,8 +389,6 @@ class _SearchPromptShell extends StatelessWidget {
                         color: AppColors.text,
                       ),
                     ),
-                    const Spacer(),
-                    ?trailing,
                   ],
                 ),
               ),
@@ -353,15 +406,11 @@ class _PromptTile extends StatefulWidget {
     required this.value,
     required this.icon,
     required this.onTap,
-    this.onRemove,
-    this.trailingIcon = Icons.north_west_rounded,
   });
 
   final String value;
   final IconData icon;
   final VoidCallback onTap;
-  final VoidCallback? onRemove;
-  final IconData trailingIcon;
 
   @override
   State<_PromptTile> createState() => _PromptTileState();
@@ -462,33 +511,19 @@ class _PromptTileState extends State<_PromptTile> {
                     ),
                   ),
                 ),
-                if (widget.onRemove == null)
-                  AnimatedSlide(
-                    offset: _hovered ? const Offset(0.12, 0) : Offset.zero,
-                    duration: AppMotion.fast,
-                    curve: AppMotion.curve,
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: Icon(
-                        widget.trailingIcon,
-                        color: _hovered ? AppColors.primary : AppColors.faint,
-                        size: 16,
-                      ),
-                    ),
-                  )
-                else
-                  Padding(
-                    padding: const EdgeInsets.only(right: 2),
-                    child: IconButton(
-                      tooltip: '删除记录',
-                      onPressed: widget.onRemove,
-                      icon: Icon(
-                        Icons.close_rounded,
-                        size: 16,
-                        color: _hovered ? AppColors.primary : AppColors.muted,
-                      ),
+                AnimatedSlide(
+                  offset: _hovered ? const Offset(0.12, 0) : Offset.zero,
+                  duration: AppMotion.fast,
+                  curve: AppMotion.curve,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Icon(
+                      Icons.north_west_rounded,
+                      color: _hovered ? AppColors.primary : AppColors.faint,
+                      size: 16,
                     ),
                   ),
+                ),
               ],
             ),
           ),
@@ -652,11 +687,10 @@ class _SearchResultsState extends State<_SearchResults> {
             const SizedBox(height: 8),
             GlassTabBar(
               dense: true,
-              tabs: [
-                for (final s in OtherSourceSubCategory.values) s.label,
-              ],
-              selectedIndex: OtherSourceSubCategory.values
-                  .indexOf(controller.otherSource),
+              tabs: [for (final s in OtherSourceSubCategory.values) s.label],
+              selectedIndex: OtherSourceSubCategory.values.indexOf(
+                controller.otherSource,
+              ),
               onChanged: (index) => controller.selectOtherSource(
                 OtherSourceSubCategory.values[index],
               ),
@@ -775,18 +809,19 @@ class _SearchResultsState extends State<_SearchResults> {
               isPlaying: widget.isPlaying,
               onPlay: () => widget.onPlay(song, songs),
               onLike: () => widget.onLike(song),
-              onAddToPlaylist:
-                  (isMv || isBili) ? null : () => widget.onAddToPlaylist(song),
+              onAddToPlaylist: (isMv || isBili)
+                  ? null
+                  : () => widget.onAddToPlaylist(song),
               onArtist: isBili ? null : () => widget.onOpenArtist(song),
               onArtistLink: isBili
                   ? null
                   : (artist) => widget.onOpenArtist(
-                        song.copyWith(
-                          artist: artist.name,
-                          artistId: artist.id,
-                          artists: [artist],
-                        ),
+                      song.copyWith(
+                        artist: artist.name,
+                        artistId: artist.id,
+                        artists: [artist],
                       ),
+                    ),
               onAlbum: isBili ? null : () => widget.onOpenAlbum(song),
             );
           },
@@ -887,6 +922,7 @@ class _Suggestions extends StatelessWidget {
     return _SearchPromptShell(
       title: '相关搜索',
       icon: Icons.auto_awesome_rounded,
+      maxWidth: 640,
       child: ListView.builder(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
@@ -918,7 +954,7 @@ class _RecentSearchEmptyState extends StatelessWidget {
         : const Color(0xFF7A8491);
 
     return Align(
-      alignment: const Alignment(0, -0.08),
+      alignment: const Alignment(0, -0.22),
       child: SizedBox(
         width: 520,
         height: 220,
@@ -1120,23 +1156,262 @@ class _SearchHistory extends StatelessWidget {
       return const _RecentSearchEmptyState();
     }
 
-    return _SearchPromptShell(
-      title: '最近搜索',
-      icon: Icons.history_rounded,
-      trailing: TextButton(onPressed: onClear, child: const Text('清空')),
-      child: ListView.builder(
-        shrinkWrap: true,
-        itemCount: values.length,
-        itemBuilder: (context, index) {
-          final value = values[index];
-          return _PromptTile(
-            value: value,
-            icon: Icons.history_rounded,
-            onTap: () => onSelected(value),
-            onRemove: () => onRemove(value),
-            trailingIcon: Icons.close_rounded,
-          );
-        },
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 2, 2, 10),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.history_rounded,
+                    size: 16,
+                    color: AppColors.primary.withValues(alpha: 0.85),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '最近搜索',
+                    style: AppTypography.style(13, 700, color: AppColors.muted),
+                  ),
+                  const Spacer(),
+                  _ClearHistoryButton(onTap: onClear),
+                ],
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      for (final value in values)
+                        _HistoryTagChip(
+                          value: value,
+                          onTap: () => onSelected(value),
+                          onRemove: () => onRemove(value),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ClearHistoryButton extends StatefulWidget {
+  const _ClearHistoryButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  State<_ClearHistoryButton> createState() => _ClearHistoryButtonState();
+}
+
+class _ClearHistoryButtonState extends State<_ClearHistoryButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = AppColors.isDark;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: AppMotion.fast,
+          curve: AppMotion.curve,
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+          decoration: BoxDecoration(
+            color: _hovered
+                ? AppColors.primary.withValues(alpha: isDark ? 0.14 : 0.08)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(AppRadius.md),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.delete_sweep_outlined,
+                size: 14,
+                color: _hovered ? AppColors.primary : AppColors.faint,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                '清空',
+                style: AppTypography.style(
+                  12,
+                  600,
+                  color: _hovered ? AppColors.primary : AppColors.faint,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HistoryTagChip extends StatefulWidget {
+  const _HistoryTagChip({
+    required this.value,
+    required this.onTap,
+    required this.onRemove,
+  });
+
+  final String value;
+  final VoidCallback onTap;
+  final VoidCallback onRemove;
+
+  @override
+  State<_HistoryTagChip> createState() => _HistoryTagChipState();
+}
+
+class _HistoryTagChipState extends State<_HistoryTagChip> {
+  bool _hovered = false;
+  bool _pressed = false;
+  bool _deleteHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = AppColors.isDark;
+    final idleBg = isDark
+        ? Color.alphaBlend(
+            AppColors.primary.withValues(alpha: 0.06),
+            AppGlass.surface,
+          )
+        : AppGlass.surface;
+    final bgColor = _hovered
+        ? AppColors.primary.withValues(alpha: isDark ? 0.16 : 0.09)
+        : idleBg;
+    final borderColor = _hovered
+        ? AppColors.primary.withValues(alpha: isDark ? 0.38 : 0.22)
+        : AppColors.primary.withValues(alpha: isDark ? 0.16 : 0.10);
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() {
+        _hovered = false;
+        _pressed = false;
+        _deleteHovered = false;
+      }),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        onTap: widget.onTap,
+        child: AnimatedScale(
+          scale: _pressed
+              ? 0.96
+              : _hovered
+              ? 1.02
+              : 1.0,
+          duration: AppMotion.fast,
+          curve: AppMotion.curve,
+          child: AnimatedContainer(
+            duration: AppMotion.fast,
+            curve: AppMotion.curve,
+            height: 34,
+            padding: const EdgeInsets.fromLTRB(14, 0, 8, 0),
+            decoration: BoxDecoration(
+              color: bgColor,
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              border: Border.all(color: borderColor, width: 1),
+              boxShadow: _hovered
+                  ? [
+                      BoxShadow(
+                        color: AppColors.primary.withValues(
+                          alpha: isDark ? 0.16 : 0.08,
+                        ),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ]
+                  : (isDark
+                        ? null
+                        : [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.04),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                          ]),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 220),
+                  child: Text(
+                    widget.value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.style(
+                      13,
+                      600,
+                      color: _hovered
+                          ? AppColors.primaryPressed
+                          : AppColors.text,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 5),
+                MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  onEnter: (_) => setState(() => _deleteHovered = true),
+                  onExit: (_) => setState(() => _deleteHovered = false),
+                  child: Tooltip(
+                    message: '删除记录',
+                    waitDuration: const Duration(milliseconds: 400),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: widget.onRemove,
+                      child: AnimatedContainer(
+                        duration: AppMotion.fast,
+                        width: 20,
+                        height: 20,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _deleteHovered
+                              ? AppColors.primary.withValues(
+                                  alpha: isDark ? 0.22 : 0.14,
+                                )
+                              : Colors.transparent,
+                        ),
+                        child: Icon(
+                          Icons.close_rounded,
+                          size: 13,
+                          color: _deleteHovered
+                              ? AppColors.primaryPressed
+                              : (_hovered
+                                    ? AppColors.primary.withValues(alpha: 0.85)
+                                    : AppColors.faint.withValues(alpha: 0.55)),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

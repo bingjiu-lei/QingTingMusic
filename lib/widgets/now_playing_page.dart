@@ -388,19 +388,6 @@ class _BlurredCoverBackground extends StatelessWidget {
                   ),
                 ),
               ),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: const Alignment(0.35, 0.50),
-                    radius: 0.62,
-                    colors: [
-                      (dark ? const Color(0xFFB5677B) : const Color(0xFFFFB4C8))
-                          .withValues(alpha: dark ? 0.16 : 0.14),
-                      Colors.transparent,
-                    ],
-                  ),
-                ),
-              ),
             ],
           ],
         ),
@@ -1790,7 +1777,10 @@ class _KaraokeLine extends StatelessWidget {
       letterSpacing: active ? -0.1 : 0.0,
     );
 
-    final progress = resolveLyricProgress(line, position).progress;
+    final progress = resolveLyricProgress(
+      line,
+      position,
+    ).progress.clamp(0.0, 1.0);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1823,34 +1813,25 @@ class _KaraokeLine extends StatelessWidget {
         if (!active || !line.hasExactTiming) {
           child = baseText;
         } else {
-          child = Stack(
-            children: [
-              Text(
-                line.text,
-                maxLines: 1,
-                overflow: isOverflow && !active ? TextOverflow.ellipsis : null,
-                textAlign: centered ? TextAlign.center : TextAlign.start,
-                style: style.copyWith(
-                  color: (centered ? Colors.white : AppColors.text).withValues(
-                    alpha: centered ? 0.40 : 0.35,
-                  ),
-                ),
-              ),
-              ClipRect(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  widthFactor: progress,
-                  child: Text(
-                    line.text,
-                    maxLines: 1,
-                    textAlign: centered ? TextAlign.center : TextAlign.start,
-                    style: style.copyWith(
-                      color: centered ? Colors.white : AppColors.text,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+          final brightColor = centered ? Colors.white : AppColors.text;
+          final dimColor = brightColor.withValues(
+            alpha: centered ? 0.40 : 0.35,
+          );
+          child = ShaderMask(
+            blendMode: BlendMode.srcIn,
+            shaderCallback: (rect) {
+              final edge = (progress + 0.035).clamp(0.0, 1.0);
+              return LinearGradient(
+                colors: [brightColor, brightColor, dimColor, dimColor],
+                stops: [0.0, progress, edge, 1.0],
+              ).createShader(rect);
+            },
+            child: Text(
+              line.text,
+              maxLines: 1,
+              textAlign: centered ? TextAlign.center : TextAlign.start,
+              style: style.copyWith(color: Colors.white),
+            ),
           );
         }
 
@@ -1879,8 +1860,7 @@ class _KaraokeLine extends StatelessWidget {
           return Curves.easeInOutCubic.transform(t);
         }
 
-        final scrollOffset =
-            -overflowWidth * marqueeCurve(progress.clamp(0.0, 1.0));
+        final scrollOffset = -overflowWidth * marqueeCurve(progress);
 
         return SizedBox(
           height: textHeight,
@@ -1896,7 +1876,14 @@ class _KaraokeLine extends StatelessWidget {
                 child: SizedBox(
                   width: textWidth + 60.0,
                   height: textHeight,
-                  child: child,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: SizedBox(
+                      width: textWidth,
+                      height: textHeight,
+                      child: child,
+                    ),
+                  ),
                 ),
               ),
             ),
