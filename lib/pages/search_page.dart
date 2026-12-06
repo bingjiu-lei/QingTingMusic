@@ -701,23 +701,46 @@ class _SearchResultsState extends State<_SearchResults> {
             child: ClipRect(
               child: Stack(
                 children: [
-                  _hasVisibleData()
-                      ? ShaderMask(
-                          blendMode: BlendMode.dstIn,
-                          shaderCallback: (bounds) => const LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.transparent,
-                              Colors.white,
-                              Colors.white,
-                              Colors.transparent,
-                            ],
-                            stops: [0, 0.022, 0.965, 1],
-                          ).createShader(bounds),
-                          child: _body(),
-                        )
-                      : _body(),
+                  Builder(
+                    builder: (context) {
+                      final bodyState =
+                          (controller.isLoading && !_hasVisibleData())
+                          ? 'loading'
+                          : (controller.errorText != null ? 'error' : 'data');
+                      final bodyChild = KeyedSubtree(
+                        key: ValueKey(
+                          'search-cat-${controller.category.name}-${controller.otherSource.name}-$bodyState',
+                        ),
+                        child: _body(),
+                      );
+                      return SmoothViewSwitcher(
+                        duration: const Duration(milliseconds: 165),
+                        reverseDuration: const Duration(milliseconds: 70),
+                        beginOffset: const Offset(0, 0.006),
+                        child: _hasVisibleData()
+                            ? ShaderMask(
+                                key: ValueKey(
+                                  'search-mask-${controller.category.name}-${controller.otherSource.name}',
+                                ),
+                                blendMode: BlendMode.dstIn,
+                                shaderCallback: (bounds) =>
+                                    const LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                                        Colors.transparent,
+                                        Colors.white,
+                                        Colors.white,
+                                        Colors.transparent,
+                                      ],
+                                      stops: [0, 0.022, 0.965, 1],
+                                    ).createShader(bounds),
+                                child: bodyChild,
+                              )
+                            : bodyChild,
+                      );
+                    },
+                  ),
                   if (controller.isLoading && _hasVisibleData())
                     const Positioned(
                       left: 0,

@@ -172,9 +172,7 @@ class _GlassTabCellState extends State<_GlassTabCell> {
     final boxShadow = selected
         ? [
             BoxShadow(
-              color: AppColors.primary.withValues(
-                alpha: isDark ? 0.16 : 0.08,
-              ),
+              color: AppColors.primary.withValues(alpha: isDark ? 0.16 : 0.08),
               blurRadius: 8,
               offset: const Offset(0, 2),
             ),
@@ -230,13 +228,67 @@ class _GlassTabCellState extends State<_GlassTabCell> {
                 13.5,
                 selected ? 700 : 600,
                 color: textColor,
-                letterSpacing: selected ? 0.2 : 0,
+                letterSpacing: 0,
               ),
               child: Text(widget.label, maxLines: 1),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class SmoothViewSwitcher extends StatelessWidget {
+  const SmoothViewSwitcher({
+    super.key,
+    required this.child,
+    this.duration = const Duration(milliseconds: 180),
+    this.reverseDuration = const Duration(milliseconds: 75),
+    this.beginOffset = const Offset(0, 0.008),
+    this.alignment = Alignment.topLeft,
+  });
+
+  final Widget child;
+  final Duration duration;
+  final Duration reverseDuration;
+  final Offset beginOffset;
+  final AlignmentGeometry alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: duration,
+      reverseDuration: reverseDuration,
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInQuad,
+      layoutBuilder: (currentChild, previousChildren) {
+        return Stack(
+          alignment: alignment,
+          fit: StackFit.expand,
+          children: [
+            ...previousChildren,
+            if (currentChild != null) currentChild,
+          ],
+        );
+      },
+      transitionBuilder: (child, animation) {
+        if (animation.status == AnimationStatus.reverse ||
+            beginOffset == Offset.zero) {
+          return FadeTransition(opacity: animation, child: child);
+        }
+        return FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: beginOffset,
+              end: Offset.zero,
+            ).animate(animation),
+            child: child,
+          ),
+        );
+      },
+      child: child,
     );
   }
 }

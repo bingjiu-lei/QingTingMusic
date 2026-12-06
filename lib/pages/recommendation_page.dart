@@ -230,73 +230,77 @@ class _ArtistDirectoryView extends StatelessWidget {
               ),
               const SizedBox(width: _columnGap),
               Expanded(
-                child: CustomScrollView(
-                  key: PageStorageKey(
-                    'recommendation-artists-${controller.artistType}-${controller.artistSexType}',
-                  ),
-                  slivers: [
-                    if (controller.loadingArtists)
-                      SliverFillRemaining(
-                        child: Center(
-                          child: PreparingDots(color: AppColors.primary),
-                        ),
-                      )
-                    else if (controller.artistError != null)
-                      SliverFillRemaining(
-                        child: Center(
-                          child: TextButton.icon(
-                            onPressed: () =>
-                                controller.loadArtists(refresh: true),
-                            icon: const Icon(Icons.refresh_rounded),
-                            label: Text(controller.artistError!),
+                child: SmoothViewSwitcher(
+                  duration: const Duration(milliseconds: 165),
+                  reverseDuration: const Duration(milliseconds: 70),
+                  child: CustomScrollView(
+                    key: ValueKey(
+                      'artist-dir-${controller.artistType}-${controller.artistSexType}-${controller.artistLetter}-${controller.loadingArtists}',
+                    ),
+                    slivers: [
+                      if (controller.loadingArtists)
+                        SliverFillRemaining(
+                          child: Center(
+                            child: PreparingDots(color: AppColors.primary),
                           ),
-                        ),
-                      )
-                    else if (artists.isEmpty)
-                      SliverFillRemaining(
-                        child: Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                controller.artistLetter == '全部'
-                                    ? '这里暂时没有歌手'
-                                    : '未找到首字母为 “${controller.artistLetter}” 的歌手',
-                                style: AppTypography.pageSubtitle,
-                              ),
-                              if (controller.artistLetter != '全部') ...[
-                                const SizedBox(height: 12),
-                                TextButton(
-                                  onPressed: () =>
-                                      controller.selectArtistLetter('全部'),
-                                  child: const Text('查看全部'),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      )
-                    else
-                      SliverPadding(
-                        padding: const EdgeInsets.only(bottom: 16),
-                        sliver: SliverGrid(
-                          gridDelegate:
-                              const SliverGridDelegateWithMaxCrossAxisExtent(
-                                maxCrossAxisExtent: 220,
-                                mainAxisExtent: 64,
-                                crossAxisSpacing: 10,
-                                mainAxisSpacing: 10,
-                              ),
-                          delegate: SliverChildBuilderDelegate(
-                            (context, index) => _ArtistTile(
-                              artist: artists[index],
-                              onTap: () => onOpenArtist(artists[index]),
+                        )
+                      else if (controller.artistError != null)
+                        SliverFillRemaining(
+                          child: Center(
+                            child: TextButton.icon(
+                              onPressed: () =>
+                                  controller.loadArtists(refresh: true),
+                              icon: const Icon(Icons.refresh_rounded),
+                              label: Text(controller.artistError!),
                             ),
-                            childCount: artists.length,
+                          ),
+                        )
+                      else if (artists.isEmpty)
+                        SliverFillRemaining(
+                          child: Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  controller.artistLetter == '全部'
+                                      ? '这里暂时没有歌手'
+                                      : '未找到首字母为 “${controller.artistLetter}” 的歌手',
+                                  style: AppTypography.pageSubtitle,
+                                ),
+                                if (controller.artistLetter != '全部') ...[
+                                  const SizedBox(height: 12),
+                                  TextButton(
+                                    onPressed: () =>
+                                        controller.selectArtistLetter('全部'),
+                                    child: const Text('查看全部'),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        )
+                      else
+                        SliverPadding(
+                          padding: const EdgeInsets.only(bottom: 16),
+                          sliver: SliverGrid(
+                            gridDelegate:
+                                const SliverGridDelegateWithMaxCrossAxisExtent(
+                                  maxCrossAxisExtent: 220,
+                                  mainAxisExtent: 64,
+                                  crossAxisSpacing: 10,
+                                  mainAxisSpacing: 10,
+                                ),
+                            delegate: SliverChildBuilderDelegate(
+                              (context, index) => _ArtistTile(
+                                artist: artists[index],
+                                onTap: () => onOpenArtist(artists[index]),
+                              ),
+                              childCount: artists.length,
+                            ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -443,19 +447,29 @@ class RecommendationPage extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Expanded(
-            child: controller.selectedTab == 0
-                ? _PersonalRecommendationView(
-                    controller: controller,
-                    currentSong: currentSong,
-                    onPlay: onPlay,
-                    onPlayFm: onPlayFm,
-                    onOpenDaily: onOpenDaily,
-                    onOpenRank: onOpenRank,
-                  )
-                : _ArtistDirectoryView(
-                    controller: controller,
-                    onOpenArtist: onOpenArtist,
-                  ),
+            child: SmoothViewSwitcher(
+              duration: const Duration(milliseconds: 175),
+              reverseDuration: const Duration(milliseconds: 75),
+              child: controller.selectedTab == 0
+                  ? KeyedSubtree(
+                      key: const ValueKey('rec-tab-0'),
+                      child: _PersonalRecommendationView(
+                        controller: controller,
+                        currentSong: currentSong,
+                        onPlay: onPlay,
+                        onPlayFm: onPlayFm,
+                        onOpenDaily: onOpenDaily,
+                        onOpenRank: onOpenRank,
+                      ),
+                    )
+                  : KeyedSubtree(
+                      key: const ValueKey('rec-tab-1'),
+                      child: _ArtistDirectoryView(
+                        controller: controller,
+                        onOpenArtist: onOpenArtist,
+                      ),
+                    ),
+            ),
           ),
         ],
       ),

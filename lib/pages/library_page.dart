@@ -287,34 +287,52 @@ class _LibraryPageState extends State<LibraryPage> {
     };
 
     final error = controller.errors[section];
+    final isGridSection =
+        section == LibrarySection.playlists ||
+        section == LibrarySection.albums ||
+        section == LibrarySection.artists;
+    final Widget activeChild;
     if (error != null && !controller.hasData(section)) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(error, style: TextStyle(color: AppColors.muted)),
-            const SizedBox(height: 12),
-            TextButton(
-              onPressed: () => controller.ensureLoaded(section, refresh: true),
-              child: const Text('重试'),
-            ),
-          ],
+      activeChild = GlassSurface(
+        key: ValueKey('${section.name}:error'),
+        radius: AppRadius.xl,
+        tint: AppColors.surface.withValues(
+          alpha: AppColors.isDark ? 0.72 : 0.80,
+        ),
+        shadows: AppColors.isDark ? null : AppShadows.soft,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(error, style: TextStyle(color: AppColors.muted)),
+              const SizedBox(height: 12),
+              TextButton(
+                onPressed: () =>
+                    controller.ensureLoaded(section, refresh: true),
+                child: const Text('重试'),
+              ),
+            ],
+          ),
         ),
       );
-    }
-    if (controller.isLoading(section) && !controller.hasData(section)) {
-      return const _SoftLoading();
+    } else if (controller.isLoading(section) && !controller.hasData(section)) {
+      activeChild = isGridSection
+          ? _GridSectionSkeleton(key: ValueKey('${section.name}:loading'))
+          : SongPanelSkeleton(key: ValueKey('${section.name}:loading'));
+    } else {
+      activeChild = KeyedSubtree(
+        key: ValueKey('${section.name}:data'),
+        child: content,
+      );
     }
     return Stack(
       children: [
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 220),
-          child: KeyedSubtree(
-            key: ValueKey(widget.selectedTab),
-            child: content,
-          ),
+        SmoothViewSwitcher(
+          duration: const Duration(milliseconds: 175),
+          reverseDuration: const Duration(milliseconds: 75),
+          child: activeChild,
         ),
-        if (controller.isLoading(section))
+        if (controller.isLoading(section) && controller.hasData(section))
           const Positioned(
             left: 0,
             right: 0,
@@ -689,25 +707,91 @@ class _PlaylistTileState extends State<_PlaylistTile> {
   }
 }
 
-class _SoftLoading extends StatelessWidget {
-  const _SoftLoading();
+class _GridSectionSkeleton extends StatefulWidget {
+  const _GridSectionSkeleton({super.key});
+
+  @override
+  State<_GridSectionSkeleton> createState() => _GridSectionSkeletonState();
+}
+
+class _GridSectionSkeletonState extends State<_GridSectionSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1050),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return ListView.separated(
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: 7,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
-      itemBuilder: (_, index) => TweenAnimationBuilder<double>(
-        duration: Duration(milliseconds: 260 + index * 35),
-        tween: Tween(begin: 0, end: 1),
-        builder: (_, value, child) => Opacity(opacity: value, child: child),
-        child: Container(
-          height: 64,
-          decoration: BoxDecoration(
-            color: AppGlass.surfaceSoft,
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            border: Border.all(color: AppGlass.border),
+    final isDark = AppColors.isDark;
+    final barColor = AppColors.text.withValues(alpha: isDark ? 0.07 : 0.05);
+    final thumbColor = AppColors.primary.withValues(
+      alpha: isDark ? 0.10 : 0.06,
+    );
+
+    return AnimatedBuilder(
+      animation: _pulse,
+      builder: (context, child) {
+        final t = Curves.easeInOut.transform(_pulse.value);
+        return Opacity(opacity: 0.58 + 0.42 * t, child: child);
+      },
+      child: GridView.builder(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 260,
+          mainAxisExtent: 74,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+        ),
+        itemCount: 12,
+        itemBuilder: (_, index) => GlassSurface(
+          radius: AppRadius.lg,
+          tint: AppColors.surface.withValues(alpha: isDark ? 0.72 : 0.85),
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: thumbColor,
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 96.0 + ((index * 19) % 44),
+                      height: 11,
+                      decoration: BoxDecoration(
+                        color: barColor,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      width: 48,
+                      height: 9,
+                      decoration: BoxDecoration(
+                        color: barColor,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),

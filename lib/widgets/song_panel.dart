@@ -548,3 +548,157 @@ class _ListFilterField extends StatelessWidget {
     );
   }
 }
+
+class SongPanelSkeleton extends StatefulWidget {
+  const SongPanelSkeleton({
+    super.key,
+    this.wrapInPanel = true,
+    this.showAlbum = true,
+    this.rowCount = 7,
+  });
+
+  final bool wrapInPanel;
+  final bool showAlbum;
+  final int rowCount;
+
+  @override
+  State<SongPanelSkeleton> createState() => _SongPanelSkeletonState();
+}
+
+class _SongPanelSkeletonState extends State<SongPanelSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1050),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = AppColors.isDark;
+    final primaryBar = AppColors.text.withValues(alpha: isDark ? 0.085 : 0.065);
+    final secondaryBar = AppColors.text.withValues(
+      alpha: isDark ? 0.055 : 0.042,
+    );
+    final coverFill = AppColors.primary.withValues(alpha: isDark ? 0.10 : 0.06);
+
+    final list = AnimatedBuilder(
+      animation: _pulse,
+      builder: (context, child) {
+        final t = Curves.easeInOut.transform(_pulse.value);
+        return Opacity(opacity: 0.58 + 0.42 * t, child: child);
+      },
+      child: ListView.builder(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(4, 6, 4, 20),
+        itemCount: widget.rowCount,
+        itemExtent: 59.0,
+        itemBuilder: (context, index) {
+          final titleWidth = 150.0 + ((index * 37) % 90);
+          final artistWidth = 84.0 + ((index * 23) % 56);
+          final albumWidth = 96.0 + ((index * 29) % 64);
+          return Column(
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 18,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: secondaryBar,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: coverFill,
+                          borderRadius: BorderRadius.circular(AppRadius.sm),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 5,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: titleWidth,
+                              height: 12,
+                              decoration: BoxDecoration(
+                                color: primaryBar,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Container(
+                              width: artistWidth,
+                              height: 9.5,
+                              decoration: BoxDecoration(
+                                color: secondaryBar,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (widget.showAlbum)
+                        Expanded(
+                          flex: 4,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Container(
+                              width: albumWidth,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: secondaryBar,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                          ),
+                        ),
+                      const SizedBox(width: 16),
+                      Container(
+                        width: 36,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: secondaryBar,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Divider(
+                height: 1,
+                thickness: 0.5,
+                color: AppColors.divider.withValues(alpha: isDark ? 0.72 : 0.8),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (!widget.wrapInPanel) return list;
+    return GlassSurface(
+      radius: AppRadius.xl,
+      tint: AppColors.surface.withValues(alpha: isDark ? 0.72 : 0.80),
+      shadows: isDark ? null : AppShadows.soft,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: list,
+    );
+  }
+}

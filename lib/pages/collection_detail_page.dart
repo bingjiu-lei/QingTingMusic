@@ -228,7 +228,7 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
                                           ),
                                   ),
                                 Text(
-                                  '${widget.songs.length} 首',
+                                  _songCountLabel(),
                                   style: TextStyle(
                                     color: AppColors.muted,
                                     fontSize: 12,
@@ -261,8 +261,8 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
                             widget.releaseDate,
                           );
                           final textStr = formattedDate != null
-                              ? '$formattedDate  ·  ${widget.songs.length} 首'
-                              : '${widget.songs.length} 首';
+                              ? '$formattedDate  ·  ${_songCountLabel()}'
+                              : _songCountLabel();
                           return Padding(
                             padding: const EdgeInsets.only(top: 6),
                             child: Text(
@@ -279,103 +279,109 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
                       },
                     ),
                     const SizedBox(height: 10),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 8,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            if (_activeTabSongs.isNotEmpty)
-                              PlayAllHeaderButton(
-                                onTap: () => widget.onPlayAll(_activeTabSongs),
-                                songCount: _activeTabSongs.length,
-                                size: 36,
-                              ),
-                            if (widget.currentRank != null &&
-                                widget.onSwitchRank != null)
-                              _RankSelectorButton(
-                                rank: widget.currentRank!,
-                                onTap: () => showRankPickerDialog(
-                                  context: context,
-                                  ranks: widget.allRanks ?? const [],
-                                  selectedRank: widget.currentRank,
-                                  onSelect: widget.onSwitchRank!,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 36),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (_activeTabSongs.isNotEmpty)
+                                PlayAllHeaderButton(
+                                  onTap: () =>
+                                      widget.onPlayAll(_activeTabSongs),
+                                  songCount: _activeTabSongs.length,
+                                  size: 36,
                                 ),
-                              ),
-                            if (widget.collectionItem != null)
-                              AppIconButton.filled(
-                                icon: widget.isCollected
-                                    ? Icons.favorite_rounded
-                                    : Icons.favorite_border_rounded,
-                                tooltip: widget.isCollected ? '取消收藏' : '收藏',
-                                onPressed: widget.onToggleCollection,
-                                size: 36,
-                                iconSize: 18,
-                                iconColor: widget.isCollected
-                                    ? AppColors.favorite
-                                    : AppColors.muted,
-                                hoverIconColor: AppColors.favorite,
-                                hoverBackgroundColor: AppColors.favorite
-                                    .withValues(
-                                      alpha: AppColors.isDark ? 0.18 : 0.10,
-                                    ),
-                                shadowColor: AppColors.favorite,
-                              ),
-                            if (widget.onDeletePlaylist != null)
-                              AppIconButton.filled(
-                                icon: Icons.delete_outline_rounded,
-                                tooltip: '删除歌单',
-                                onPressed: widget.onDeletePlaylist,
-                                size: 36,
-                                iconSize: 18,
-                                iconColor: AppColors.muted,
-                                hoverIconColor: AppColors.danger,
-                                hoverBackgroundColor: AppColors.danger
-                                    .withValues(
-                                      alpha: AppColors.isDark ? 0.18 : 0.10,
-                                    ),
-                                shadowColor: AppColors.danger,
-                              ),
-                          ],
-                        ),
-                        if (tabs.length <= 1 &&
-                            (_songsForDisplay().isNotEmpty ||
-                                widget.onRefresh != null)) ...[
-                          const Spacer(),
-                          SongHeaderActions(
-                            songs: _songsForDisplay(),
-                            showPlayAll: false,
-                            onPlayAll: null,
-                            filterController: _filterController,
-                            filterFocusNode: _filterFocusNode,
-                            filterExpanded: _filterExpanded,
-                            hasFilter: _filterText.trim().isNotEmpty,
-                            onExpandFilter: () {
-                              setState(() => _filterExpanded = true);
-                              WidgetsBinding.instance.addPostFrameCallback((_) {
-                                if (mounted) _filterFocusNode.requestFocus();
-                              });
-                            },
-                            onChangedFilter: (val) =>
-                                setState(() => _filterText = val),
-                            onClearFilter: () {
-                              _filterController.clear();
-                              setState(() {
-                                _filterText = '';
-                                _filterExpanded = false;
-                              });
-                              _filterFocusNode.unfocus();
-                            },
-                            reversed: _reversed,
-                            onToggleSort: () =>
-                                setState(() => _reversed = !_reversed),
-                            onRefresh: widget.onRefresh,
-                            isRefreshing: widget.isLoading,
+                              if (widget.currentRank != null &&
+                                  widget.onSwitchRank != null)
+                                _RankSelectorButton(
+                                  rank: widget.currentRank!,
+                                  onTap: () => showRankPickerDialog(
+                                    context: context,
+                                    ranks: widget.allRanks ?? const [],
+                                    selectedRank: widget.currentRank,
+                                    onSelect: widget.onSwitchRank!,
+                                  ),
+                                ),
+                              if (widget.collectionItem != null)
+                                AppIconButton.filled(
+                                  icon: widget.isCollected
+                                      ? Icons.favorite_rounded
+                                      : Icons.favorite_border_rounded,
+                                  tooltip: widget.isCollected ? '取消收藏' : '收藏',
+                                  onPressed: widget.onToggleCollection,
+                                  size: 36,
+                                  iconSize: 18,
+                                  iconColor: widget.isCollected
+                                      ? AppColors.favorite
+                                      : AppColors.muted,
+                                  hoverIconColor: AppColors.favorite,
+                                  hoverBackgroundColor: AppColors.favorite
+                                      .withValues(
+                                        alpha: AppColors.isDark ? 0.18 : 0.10,
+                                      ),
+                                  shadowColor: AppColors.favorite,
+                                ),
+                              if (widget.onDeletePlaylist != null)
+                                AppIconButton.filled(
+                                  icon: Icons.delete_outline_rounded,
+                                  tooltip: '删除歌单',
+                                  onPressed: widget.onDeletePlaylist,
+                                  size: 36,
+                                  iconSize: 18,
+                                  iconColor: AppColors.muted,
+                                  hoverIconColor: AppColors.danger,
+                                  hoverBackgroundColor: AppColors.danger
+                                      .withValues(
+                                        alpha: AppColors.isDark ? 0.18 : 0.10,
+                                      ),
+                                  shadowColor: AppColors.danger,
+                                ),
+                            ],
                           ),
+                          if (tabs.length <= 1 &&
+                              (_songsForDisplay().isNotEmpty ||
+                                  widget.onRefresh != null)) ...[
+                            const Spacer(),
+                            SongHeaderActions(
+                              songs: _songsForDisplay(),
+                              showPlayAll: false,
+                              onPlayAll: null,
+                              filterController: _filterController,
+                              filterFocusNode: _filterFocusNode,
+                              filterExpanded: _filterExpanded,
+                              hasFilter: _filterText.trim().isNotEmpty,
+                              onExpandFilter: () {
+                                setState(() => _filterExpanded = true);
+                                WidgetsBinding.instance.addPostFrameCallback((
+                                  _,
+                                ) {
+                                  if (mounted) _filterFocusNode.requestFocus();
+                                });
+                              },
+                              onChangedFilter: (val) =>
+                                  setState(() => _filterText = val),
+                              onClearFilter: () {
+                                _filterController.clear();
+                                setState(() {
+                                  _filterText = '';
+                                  _filterExpanded = false;
+                                });
+                                _filterFocusNode.unfocus();
+                              },
+                              reversed: _reversed,
+                              onToggleSort: () =>
+                                  setState(() => _reversed = !_reversed),
+                              onRefresh: widget.onRefresh,
+                              isRefreshing: widget.isLoading,
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ],
                 ),
@@ -428,13 +434,65 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
           ],
           const SizedBox(height: 16),
           Expanded(
-            child: widget.isLoading
-                ? const _DetailLoadingPlaceholder()
-                : _content(),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                SmoothViewSwitcher(
+                  duration: const Duration(milliseconds: 180),
+                  reverseDuration: const Duration(milliseconds: 75),
+                  child: (widget.isLoading && !_hasActiveTabData)
+                      ? SongPanelSkeleton(
+                          key: ValueKey(
+                            '${widget.storageKeyPrefix}:skeleton:$selectedTab',
+                          ),
+                          showAlbum: widget.kind != CollectionDetailKind.album,
+                        )
+                      : KeyedSubtree(
+                          key: ValueKey(
+                            '${widget.storageKeyPrefix}:content:$selectedTab',
+                          ),
+                          child: _content(),
+                        ),
+                ),
+                if (widget.isLoading && _hasActiveTabData)
+                  const Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    child: LinearProgressIndicator(minHeight: 2),
+                  ),
+              ],
+            ),
           ),
         ],
       ),
     );
+  }
+
+  String _songCountLabel() {
+    if (widget.songs.isNotEmpty) {
+      return '${widget.songs.length} 首';
+    }
+    final match = RegExp(r'(\d+)\s*首').firstMatch(widget.subtitle);
+    if (match != null) {
+      final parsed = int.tryParse(match.group(1)!) ?? 0;
+      if (parsed > 0) return '$parsed 首';
+    }
+    if (widget.isLoading) {
+      return '正在加载曲目…';
+    }
+    return '0 首';
+  }
+
+  bool get _hasActiveTabData {
+    final tab = tabs[selectedTab];
+    if (tab == '歌曲') return widget.songs.isNotEmpty;
+    if (widget.kind == CollectionDetailKind.artist && tab == 'MV') {
+      return widget.artistMvs.isNotEmpty;
+    }
+    if (tab == '专辑') return widget.relatedItems.isNotEmpty;
+    if (tab == '相似歌手') return widget.similarArtists.isNotEmpty;
+    return widget.songs.isNotEmpty;
   }
 
   List<Song> get _activeTabSongs {
@@ -538,74 +596,6 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
     // Keep the complete artist metadata returned by the API. Replacing it with
     // the current artist used to hide collaborators on artist detail pages.
     return widget.songs;
-  }
-}
-
-class _DetailLoadingPlaceholder extends StatelessWidget {
-  const _DetailLoadingPlaceholder();
-
-  @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.topLeft,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 18, 10, 0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _LoadingBar(width: 220),
-            const SizedBox(height: 18),
-            for (var index = 0; index < 5; index++) ...[
-              Row(
-                children: [
-                  _LoadingBar(width: 42, height: 42, radius: 8),
-                  const SizedBox(width: 14),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _LoadingBar(width: 180 - index * 8),
-                      const SizedBox(height: 8),
-                      _LoadingBar(width: 108 + index * 10, height: 8),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _LoadingBar extends StatelessWidget {
-  const _LoadingBar({required this.width, this.height = 12, this.radius = 999});
-
-  final double width;
-  final double height;
-  final double radius;
-
-  @override
-  Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.45, end: 1),
-      duration: const Duration(milliseconds: 820),
-      curve: Curves.easeInOut,
-      builder: (context, value, child) {
-        return Opacity(opacity: value, child: child);
-      },
-      child: Container(
-        width: width,
-        height: height,
-        decoration: BoxDecoration(
-          color: AppColors.surfaceMuted.withValues(
-            alpha: AppColors.isDark ? 0.42 : 0.78,
-          ),
-          borderRadius: BorderRadius.circular(radius),
-        ),
-      ),
-    );
   }
 }
 

@@ -40,6 +40,7 @@ import '../widgets/app_window_caption.dart';
 import '../widgets/app_notice.dart';
 import '../widgets/add_to_playlist_dialog.dart';
 import '../widgets/async_operation_overlay.dart';
+import '../widgets/glass.dart';
 import '../widgets/login_dialog.dart';
 import '../widgets/now_playing_page.dart';
 import '../widgets/play_queue_panel.dart';
@@ -146,6 +147,10 @@ class _MusicShellState extends State<MusicShell>
   bool detailArtistMvsLoadingMore = false;
   bool detailArtistMvsHasMore = false;
   int detailArtistMvsPage = 1;
+  Offset _pageTransitionOffset = const Offset(0, 0.009);
+  final Map<String, _CachedCatalogDetail> _catalogDetailCache = {};
+  final Map<int, List<Song>> _rankDetailCache = {};
+  int _prewarmEpoch = 0;
   final Map<String, List<LyricLine>> _lyricsCache = {};
   final Map<String, Future<List<LyricLine>>> _lyricsRequests = {};
   String? _lastPreloadedLyricKey;
@@ -288,8 +293,28 @@ class _MusicShellState extends State<MusicShell>
     // library once when a new app process starts.
     await libraryController.ensureLoaded(LibrarySection.songs, refresh: true);
     unawaited(recommendationController.loadDaily());
+    if (widget.enableWindowControls) {
+      unawaited(_startIdlePrewarm());
+    }
     if (!widget.useDemoData && updateController.autoCheck) {
       unawaited(_checkForUpdates(silent: true));
+    }
+  }
+
+  Future<void> _startIdlePrewarm() async {
+    final epoch = ++_prewarmEpoch;
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    if (!mounted || epoch != _prewarmEpoch) return;
+    unawaited(recommendationController.initActiveRank());
+    for (final section in const [
+      LibrarySection.playlists,
+      LibrarySection.albums,
+      LibrarySection.artists,
+      LibrarySection.cloud,
+    ]) {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (!mounted || epoch != _prewarmEpoch) return;
+      unawaited(libraryController.ensureLoaded(section));
     }
   }
 
@@ -455,9 +480,7 @@ class _MusicShellState extends State<MusicShell>
         : tooltip;
     if (clampedTooltip != _lastTrayTooltip) {
       _lastTrayTooltip = clampedTooltip;
-      unawaited(
-        trayManager.setToolTip(clampedTooltip).catchError((_) {}),
-      );
+      unawaited(trayManager.setToolTip(clampedTooltip).catchError((_) {}));
     }
 
     final cover = song?.coverUrl?.trim() ?? '';
@@ -873,6 +896,9 @@ class _MusicShellState extends State<MusicShell>
     if (_resettingAccountState) return;
     _resettingAccountState = true;
     try {
+      _prewarmEpoch++;
+      _catalogDetailCache.clear();
+      _rankDetailCache.clear();
       await cacheManagementService.clearCache();
       await playerController.clearAccountState();
       searchController.clearAccountState();
@@ -908,6 +934,9 @@ class _MusicShellState extends State<MusicShell>
         );
         unawaited(libraryController.refreshCachedInBackground());
         unawaited(recommendationController.loadDaily(refresh: true));
+        if (widget.enableWindowControls) {
+          unawaited(_startIdlePrewarm());
+        }
       }
     } finally {
       _resettingAccountState = false;
@@ -990,8 +1019,9 @@ class _MusicShellState extends State<MusicShell>
       return;
     }
     setState(() {
+      _pageTransitionOffset = Offset.zero;
       detailTitle = '每日推荐';
-      detailSubtitle = '';
+      detailSubtitle = '${songs.length} 首';
       detailHeaderArtistName = null;
       detailImageUrl = songs
           .map((song) => song.coverUrl?.trim() ?? '')
@@ -1019,18 +1049,27 @@ class _MusicShellState extends State<MusicShell>
     final identity = 'rank:${rank.rankId}';
     if (detailIdentity == identity) return;
     final storageKeyPrefix = '$identity:${++_detailStorageEpoch}';
+    final rawSeeded =
+        recommendationController.activeRank?.rankId == rank.rankId &&
+            recommendationController.activeRankSongs.isNotEmpty
+        ? recommendationController.activeRankSongs
+        : (_rankDetailCache[rank.rankId] ?? const <Song>[]);
+    final seededSongs = rawSeeded
+        .map(libraryController.withFavoriteState)
+        .toList();
     setState(() {
+      _pageTransitionOffset = Offset.zero;
       _pushCurrentDetail();
       detailTitle = rank.cleanName;
       detailSubtitle = '精选榜单';
       detailHeaderArtistName = null;
       detailImageUrl = rank.coverUrl;
-      detailSongs = [];
+      detailSongs = seededSongs;
       detailRelatedItems = const [];
       detailSimilarArtists = const [];
       detailRelatedLoadingMore = false;
       detailRelatedHasMore = false;
-      detailLoading = true;
+      detailLoading = seededSongs.isEmpty;
       detailKind = CollectionDetailKind.playlist;
       detailPlaylist = null;
       _currentPlayingPlaylist = null;
@@ -1043,8 +1082,9 @@ class _MusicShellState extends State<MusicShell>
     try {
       final songs = await repository.getRankSongs(rank.rankId);
       if (detailIdentity != identity) return;
+      _rankDetailCache[rank.rankId] = songs;
       setState(() {
-        detailSongs = songs;
+        detailSongs = songs.map(libraryController.withFavoriteState).toList();
         if ((detailImageUrl == null || detailImageUrl!.isEmpty) &&
             songs.isNotEmpty) {
           detailImageUrl = songs
@@ -1064,17 +1104,26 @@ class _MusicShellState extends State<MusicShell>
     if (detailIdentity == identity) return;
     unawaited(recommendationController.selectRank(rank));
     final storageKeyPrefix = '$identity:${++_detailStorageEpoch}';
+    final rawSeeded =
+        recommendationController.activeRank?.rankId == rank.rankId &&
+            recommendationController.activeRankSongs.isNotEmpty
+        ? recommendationController.activeRankSongs
+        : (_rankDetailCache[rank.rankId] ?? const <Song>[]);
+    final seededSongs = rawSeeded
+        .map(libraryController.withFavoriteState)
+        .toList();
     setState(() {
+      _pageTransitionOffset = Offset.zero;
       detailTitle = rank.cleanName;
       detailSubtitle = '精选榜单';
       detailHeaderArtistName = null;
       detailImageUrl = rank.coverUrl;
-      detailSongs = [];
+      detailSongs = seededSongs;
       detailRelatedItems = const [];
       detailSimilarArtists = const [];
       detailRelatedLoadingMore = false;
       detailRelatedHasMore = false;
-      detailLoading = true;
+      detailLoading = seededSongs.isEmpty;
       detailKind = CollectionDetailKind.playlist;
       detailPlaylist = null;
       _currentPlayingPlaylist = null;
@@ -1087,8 +1136,9 @@ class _MusicShellState extends State<MusicShell>
     try {
       final songs = await repository.getRankSongs(rank.rankId);
       if (detailIdentity != identity) return;
+      _rankDetailCache[rank.rankId] = songs;
       setState(() {
-        detailSongs = songs;
+        detailSongs = songs.map(libraryController.withFavoriteState).toList();
         if ((detailImageUrl == null || detailImageUrl!.isEmpty) &&
             songs.isNotEmpty) {
           detailImageUrl = songs
@@ -1236,37 +1286,43 @@ class _MusicShellState extends State<MusicShell>
     final identity = 'catalog:${item.category.name}:${item.id}';
     if (detailIdentity == identity) return;
     final storageKeyPrefix = '$identity:${++_detailStorageEpoch}';
+    final cached = _catalogDetailCache[identity];
     setState(() {
+      _pageTransitionOffset = Offset.zero;
       _pushCurrentDetail();
       detailTitle = item.title;
       detailSubtitle = item.subtitle;
       detailHeaderArtistName = item.category == SearchCategory.album
           ? _navigableArtistName(item.subtitle)
           : null;
-      detailImageUrl = item.imageUrl;
-      detailSongs = [];
-      detailArtistMvs = [];
-      detailRelatedItems = [];
-      detailSimilarArtists = [];
+      detailImageUrl = cached?.imageUrl ?? item.imageUrl;
+      detailSongs =
+          cached?.songs.map(libraryController.withFavoriteState).toList() ?? [];
+      detailArtistMvs =
+          cached?.artistMvs.map(libraryController.withFavoriteState).toList() ??
+          [];
+      detailRelatedItems = cached?.relatedItems ?? [];
+      detailSimilarArtists = cached?.similarArtists ?? [];
       detailRelatedLoadingMore = false;
-      detailRelatedHasMore = false;
+      detailRelatedHasMore = cached?.relatedHasMore ?? false;
       detailRelatedPage = 1;
       detailArtistMvsLoadingMore = false;
-      detailArtistMvsHasMore = false;
+      detailArtistMvsHasMore = cached?.artistMvsHasMore ?? false;
       detailArtistMvsPage = 1;
-      detailLoading = true;
+      detailLoading = cached == null;
       detailKind = item.category == SearchCategory.artist
           ? CollectionDetailKind.artist
           : item.category == SearchCategory.playlist
           ? CollectionDetailKind.playlist
           : CollectionDetailKind.album;
       detailPlaylist = null;
-      detailCatalogItem = item;
+      detailCatalogItem = cached?.item ?? item;
       detailRank = null;
       detailIdentity = identity;
       detailStorageKeyPrefix = storageKeyPrefix;
       detailSelectedTab = 0;
     });
+    if (cached != null) return;
     try {
       final results = await Future.wait<Object>([
         repository.getCatalogSongs(item),
@@ -1285,10 +1341,12 @@ class _MusicShellState extends State<MusicShell>
         else
           Future<List<Song>>.value([]),
       ]);
-      if (!mounted) return;
+      if (!mounted || detailIdentity != identity) return;
       final songs = (results[0] as List<Song>)
           .map(libraryController.withFavoriteState)
           .toList();
+      final relatedItems = results[1] as List<SearchCatalogItem>;
+      final similarArtists = results[2] as List<SearchCatalogItem>;
       final artistMvs =
           ((item.category == SearchCategory.artist
                       ? results[3]
@@ -1296,30 +1354,66 @@ class _MusicShellState extends State<MusicShell>
                   as List<Song>)
               .map(libraryController.withFavoriteState)
               .toList();
-      final finalItem = item.category == SearchCategory.album
-          ? await _hydrateAlbumReleaseDate(item, songs)
-          : item;
-      final artistHeaderImage = item.category == SearchCategory.artist
-          ? await _resolveArtistHeaderImage(finalItem, songs)
-          : finalItem.imageUrl;
-      if (!mounted) return;
+      final relatedHasMore =
+          item.category == SearchCategory.artist && relatedItems.isNotEmpty;
+      final artistMvsHasMore =
+          item.category == SearchCategory.artist && artistMvs.length >= 30;
+      _catalogDetailCache[identity] = _CachedCatalogDetail(
+        item: item,
+        imageUrl: item.imageUrl,
+        songs: songs,
+        artistMvs: artistMvs,
+        relatedItems: relatedItems,
+        similarArtists: similarArtists,
+        relatedHasMore: relatedHasMore,
+        artistMvsHasMore: artistMvsHasMore,
+      );
       setState(() {
-        detailCatalogItem = finalItem;
-        detailImageUrl = artistHeaderImage ?? finalItem.imageUrl;
+        detailCatalogItem = item;
+        detailImageUrl = item.imageUrl;
         detailSongs = songs;
         if (item.category == SearchCategory.artist) {
-          detailRelatedItems = results[1] as List<SearchCatalogItem>;
-          detailSimilarArtists = results[2] as List<SearchCatalogItem>;
+          detailRelatedItems = relatedItems;
+          detailSimilarArtists = similarArtists;
           detailArtistMvs = artistMvs;
           detailRelatedPage = 1;
-          detailRelatedHasMore = detailRelatedItems.isNotEmpty;
+          detailRelatedHasMore = relatedHasMore;
           detailArtistMvsPage = 1;
-          detailArtistMvsHasMore = detailArtistMvs.length >= 30;
+          detailArtistMvsHasMore = artistMvsHasMore;
         }
         detailLoading = false;
       });
+      if (item.category == SearchCategory.album) {
+        final finalItem = await _hydrateAlbumReleaseDate(item, songs);
+        if (!mounted) return;
+        _catalogDetailCache[identity] = _CachedCatalogDetail(
+          item: finalItem,
+          imageUrl: finalItem.imageUrl,
+          songs: songs,
+        );
+        if (detailIdentity == identity) {
+          setState(() => detailCatalogItem = finalItem);
+        }
+      } else if (item.category == SearchCategory.artist) {
+        final artistHeaderImage = await _resolveArtistHeaderImage(item, songs);
+        if (!mounted) return;
+        final resolvedImage = artistHeaderImage ?? item.imageUrl;
+        _catalogDetailCache[identity] = _CachedCatalogDetail(
+          item: item,
+          imageUrl: resolvedImage,
+          songs: songs,
+          artistMvs: artistMvs,
+          relatedItems: relatedItems,
+          similarArtists: similarArtists,
+          relatedHasMore: relatedHasMore,
+          artistMvsHasMore: artistMvsHasMore,
+        );
+        if (detailIdentity == identity && resolvedImage != detailImageUrl) {
+          setState(() => detailImageUrl = resolvedImage);
+        }
+      }
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || detailIdentity != identity) return;
       setState(() => detailLoading = false);
       _showNotice(error.toString(), kind: AppNoticeKind.error);
     }
@@ -1433,19 +1527,35 @@ class _MusicShellState extends State<MusicShell>
     final identity = 'playlist:${playlist.kind.name}:${playlist.id}';
     if (detailIdentity == identity) return;
     final storageKeyPrefix = '$identity:${++_detailStorageEpoch}';
+    final cachedSongs = libraryController
+        .peekCachedPlaylistSongs(playlist)
+        .map(libraryController.withFavoriteState)
+        .toList();
+    String? initialCover = playlist.coverUrl;
+    if ((initialCover == null || initialCover.isEmpty) &&
+        !playlist.hasCustomCover &&
+        cachedSongs.isNotEmpty) {
+      final firstCover = cachedSongs.first.coverUrl;
+      if (firstCover != null && firstCover.isNotEmpty) {
+        initialCover = firstCover;
+      }
+    }
     setState(() {
+      _pageTransitionOffset = Offset.zero;
       _pushCurrentDetail();
       detailTitle = playlist.name;
-      detailSubtitle = '${playlist.songCount} 首';
+      detailSubtitle = cachedSongs.isNotEmpty
+          ? '${cachedSongs.length} 首'
+          : '${playlist.songCount} 首';
       detailHeaderArtistName = null;
-      detailImageUrl = playlist.coverUrl;
-      detailSongs = [];
+      detailImageUrl = initialCover;
+      detailSongs = cachedSongs;
       detailRelatedItems = [];
       detailSimilarArtists = [];
       detailRelatedLoadingMore = false;
       detailRelatedHasMore = false;
       detailRelatedPage = 1;
-      detailLoading = true;
+      detailLoading = cachedSongs.isEmpty;
       detailKind = playlist.kind == MusicPlaylistKind.album
           ? CollectionDetailKind.album
           : CollectionDetailKind.playlist;
@@ -1462,17 +1572,9 @@ class _MusicShellState extends State<MusicShell>
     });
     try {
       final songs = await libraryController.loadPlaylist(playlist);
-      if (!mounted) return;
+      if (!mounted || detailIdentity != identity) return;
       final baseCatalogItem = detailCatalogItem;
-      final updatedCatalogItem =
-          playlist.kind == MusicPlaylistKind.album && baseCatalogItem != null
-          ? await _hydrateAlbumReleaseDate(baseCatalogItem, songs)
-          : baseCatalogItem;
-      if (!mounted) return;
       setState(() {
-        if (updatedCatalogItem != null) {
-          detailCatalogItem = updatedCatalogItem;
-        }
         detailSongs = songs.map(libraryController.withFavoriteState).toList();
         if (songs.isNotEmpty) {
           detailSubtitle = '${songs.length} 首';
@@ -1487,8 +1589,16 @@ class _MusicShellState extends State<MusicShell>
         }
         detailLoading = false;
       });
+      if (playlist.kind == MusicPlaylistKind.album && baseCatalogItem != null) {
+        final updatedCatalogItem = await _hydrateAlbumReleaseDate(
+          baseCatalogItem,
+          songs,
+        );
+        if (!mounted || detailIdentity != identity) return;
+        setState(() => detailCatalogItem = updatedCatalogItem);
+      }
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || detailIdentity != identity) return;
       setState(() => detailLoading = false);
       _showNotice(error.toString(), kind: AppNoticeKind.error);
     }
@@ -1582,6 +1692,21 @@ class _MusicShellState extends State<MusicShell>
             ? await _resolveArtistHeaderImage(finalItem, songs)
             : finalItem.imageUrl;
         if (!mounted) return;
+        if (detailIdentity != null) {
+          _catalogDetailCache[detailIdentity!] = _CachedCatalogDetail(
+            item: finalItem,
+            imageUrl: artistHeaderImage,
+            songs: songs,
+            artistMvs: artistMvs,
+            relatedItems: relatedItems,
+            similarArtists: similarArtists,
+            relatedHasMore:
+                item.category == SearchCategory.artist &&
+                relatedItems.isNotEmpty,
+            artistMvsHasMore:
+                item.category == SearchCategory.artist && artistMvs.isNotEmpty,
+          );
+        }
         setState(() {
           detailCatalogItem = finalItem;
           detailSongs = songs;
@@ -2218,6 +2343,7 @@ class _MusicShellState extends State<MusicShell>
   void _popDetail() {
     if (detailHistory.isEmpty) {
       setState(() {
+        _pageTransitionOffset = Offset.zero;
         detailTitle = null;
         detailHeaderArtistName = null;
         detailPlaylist = null;
@@ -2239,6 +2365,7 @@ class _MusicShellState extends State<MusicShell>
     }
     final previous = detailHistory.removeLast();
     setState(() {
+      _pageTransitionOffset = Offset.zero;
       detailIdentity = previous.identity;
       detailTitle = previous.title;
       detailSubtitle = previous.subtitle;
@@ -2266,6 +2393,7 @@ class _MusicShellState extends State<MusicShell>
 
   @override
   void dispose() {
+    _prewarmEpoch++;
     _windowStateDebounceTimer?.cancel();
     FocusManager.instance.removeEarlyKeyEventHandler(_handleGlobalKeyEvent);
     _noticeTimer?.cancel();
@@ -2342,6 +2470,10 @@ class _MusicShellState extends State<MusicShell>
                               selectedIndex: selectedIndex,
                               onChanged: (index) {
                                 setState(() {
+                                  _pageTransitionOffset = const Offset(
+                                    0,
+                                    0.009,
+                                  );
                                   selectedIndex = index;
                                   detailTitle = null;
                                   detailHeaderArtistName = null;
@@ -2378,7 +2510,18 @@ class _MusicShellState extends State<MusicShell>
                                 );
                               },
                             ),
-                            Expanded(child: _selectedPage()),
+                            Expanded(
+                              child: SmoothViewSwitcher(
+                                duration: _pageTransitionOffset == Offset.zero
+                                    ? const Duration(milliseconds: 120)
+                                    : const Duration(milliseconds: 185),
+                                reverseDuration: const Duration(
+                                  milliseconds: 65,
+                                ),
+                                beginOffset: _pageTransitionOffset,
+                                child: _selectedPage(),
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -2574,7 +2717,9 @@ class _MusicShellState extends State<MusicShell>
           : libraryController.isCatalogCollected(detailCatalogItem!);
       final collectionItem = detailCatalogItem;
       return CollectionDetailPage(
-        key: ValueKey(detailIdentity ?? '$detailKind:$detailTitle'),
+        key: ValueKey(
+          'shell-detail-${detailIdentity ?? '$detailKind:$detailTitle'}',
+        ),
         kind: detailKind,
         title: detailTitle!,
         subtitle: detailSubtitle ?? '',
@@ -2645,6 +2790,7 @@ class _MusicShellState extends State<MusicShell>
     }
     return switch (selectedIndex) {
       0 => LibraryPage(
+        key: const ValueKey('shell-page-library'),
         controller: libraryController,
         recentSongs: playerController.recentSongs,
         currentSong: playerController.currentSong,
@@ -2665,6 +2811,7 @@ class _MusicShellState extends State<MusicShell>
         onDeleteCloudSong: _handleDeleteCloudSong,
       ),
       1 => SearchPage(
+        key: const ValueKey('shell-page-search'),
         controller: searchController,
         currentSong: playerController.currentSong,
         isPlaying: playerController.isPlaying,
@@ -2680,6 +2827,7 @@ class _MusicShellState extends State<MusicShell>
         enableBilibiliFeature: _bilibiliSourceEnabled,
       ),
       2 => RecommendationPage(
+        key: const ValueKey('shell-page-recommendation'),
         controller: recommendationController,
         currentSong: playerController.currentSong,
         onPlay: _playSong,
@@ -2689,6 +2837,7 @@ class _MusicShellState extends State<MusicShell>
         onOpenRank: _openRankDetail,
       ),
       _ => SettingsPage(
+        key: const ValueKey('shell-page-settings'),
         themeController: widget.themeController,
         updateController: updateController,
         playbackQualityController: playbackQualityController,
@@ -2702,6 +2851,9 @@ class _MusicShellState extends State<MusicShell>
         bilibiliSourceEnabled: _bilibiliSourceEnabled,
         onBilibiliSourceEnabledChanged: _setBilibiliSourceEnabled,
         onEndpointChanged: () {
+          _prewarmEpoch++;
+          _catalogDetailCache.clear();
+          _rankDetailCache.clear();
           libraryController.invalidateLoadedState();
           searchController.invalidateCachedResults();
           recommendationController.invalidateArtistDirectory();
@@ -2906,4 +3058,26 @@ class _DetailSnapshot {
   final RankChartItem? rank;
   final String? storageKeyPrefix;
   final int selectedTab;
+}
+
+class _CachedCatalogDetail {
+  const _CachedCatalogDetail({
+    required this.item,
+    required this.imageUrl,
+    required this.songs,
+    this.artistMvs = const [],
+    this.relatedItems = const [],
+    this.similarArtists = const [],
+    this.relatedHasMore = false,
+    this.artistMvsHasMore = false,
+  });
+
+  final SearchCatalogItem item;
+  final String? imageUrl;
+  final List<Song> songs;
+  final List<Song> artistMvs;
+  final List<SearchCatalogItem> relatedItems;
+  final List<SearchCatalogItem> similarArtists;
+  final bool relatedHasMore;
+  final bool artistMvsHasMore;
 }

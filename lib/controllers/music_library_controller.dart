@@ -817,6 +817,12 @@ class MusicLibraryController extends ChangeNotifier {
     return getPlaylistIdsContainingSongSync(song, editablePlaylists).isNotEmpty;
   }
 
+  List<Song> peekCachedPlaylistSongs(MusicPlaylist playlist) {
+    final cacheKey = _playlistCacheKey(playlist);
+    return _playlistTracksInMemory[cacheKey] ??
+        cacheService.getPlaylistSongsSync(cacheKey);
+  }
+
   bool isPlaylistCached(MusicPlaylist playlist) {
     final cacheKey = _playlistCacheKey(playlist);
     return _playlistTracksInMemory.containsKey(cacheKey) ||
