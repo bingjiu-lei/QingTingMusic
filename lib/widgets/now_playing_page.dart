@@ -346,6 +346,25 @@ class _BlurredCoverBackground extends StatelessWidget {
                       ),
               ),
             ),
+            if (showPortrait) ...[
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: 0.10),
+                      Colors.black.withValues(alpha: 0.10),
+                      Colors.black.withValues(alpha: 0.12),
+                      Colors.black.withValues(alpha: 0.16),
+                      Colors.black.withValues(alpha: 0.22),
+                      Colors.black.withValues(alpha: 0.28),
+                    ],
+                    stops: const [0.0, 0.42, 0.58, 0.74, 0.88, 1.0],
+                  ),
+                ),
+              ),
+            ],
             if (!showPortrait) ...[
               DecoratedBox(
                 decoration: BoxDecoration(
@@ -369,6 +388,25 @@ class _BlurredCoverBackground extends StatelessWidget {
                             Colors.white.withValues(alpha: 0.70),
                           ],
                     stops: const [0, 0.48, 1],
+                  ),
+                ),
+              ),
+            ],
+            if (showPortrait) ...[
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: 0.10),
+                      Colors.black.withValues(alpha: 0.10),
+                      Colors.black.withValues(alpha: 0.12),
+                      Colors.black.withValues(alpha: 0.16),
+                      Colors.black.withValues(alpha: 0.22),
+                      Colors.black.withValues(alpha: 0.28),
+                    ],
+                    stops: const [0.0, 0.42, 0.58, 0.74, 0.88, 1.0],
                   ),
                 ),
               ),
@@ -1636,6 +1674,15 @@ class _LyricRowState extends State<_LyricRow> {
                               ? widget.activeSecondaryFontSize
                               : widget.inactiveSecondaryFontSize,
                           fontWeight: FontWeight.w500,
+                          shadows: centered
+                              ? const [
+                                  Shadow(
+                                    color: Color(0x7A000000),
+                                    blurRadius: 8,
+                                    offset: Offset(0, 1),
+                                  ),
+                                ]
+                              : null,
                         ),
                       ),
                     ],
@@ -1766,15 +1813,30 @@ class _KaraokeLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final shadows = centered
+        ? const [
+            Shadow(
+              color: Color(0x7A000000),
+              blurRadius: 10,
+              offset: Offset(0, 1),
+            ),
+            Shadow(
+              color: Color(0x47000000),
+              blurRadius: 3,
+              offset: Offset(0, 1),
+            ),
+          ]
+        : null;
     final style = TextStyle(
       fontFamily: 'NotoSansSC',
       color: centered
-          ? Colors.white.withValues(alpha: active ? 0.98 : 0.66)
+          ? Colors.white.withValues(alpha: active ? 0.98 : 0.68)
           : AppColors.text,
       fontSize: active ? activeFontSize : inactiveFontSize,
       fontWeight: active ? FontWeight.w700 : FontWeight.w500,
       height: 1.28,
       letterSpacing: active ? -0.1 : 0.0,
+      shadows: shadows,
     );
 
     final progress = resolveLyricProgress(
@@ -1815,27 +1877,36 @@ class _KaraokeLine extends StatelessWidget {
         } else {
           final brightColor = centered ? Colors.white : AppColors.text;
           final dimColor = brightColor.withValues(
-            alpha: centered ? 0.40 : 0.35,
+            alpha: centered ? 0.48 : 0.36,
           );
-          child = ShaderMask(
-            blendMode: BlendMode.srcIn,
-            shaderCallback: (rect) {
-              final edge = (progress + 0.035).clamp(0.0, 1.0);
-              return LinearGradient(
-                colors: [brightColor, brightColor, dimColor, dimColor],
-                stops: [0.0, progress, edge, 1.0],
-              ).createShader(rect);
-            },
-            child: Text(
-              line.text,
-              maxLines: 1,
-              textAlign: centered ? TextAlign.center : TextAlign.start,
-              style: style.copyWith(color: Colors.white),
-            ),
+          final edge = (progress + 0.035).clamp(0.0, 1.0);
+          final foregroundPaint = Paint()
+            ..shader = LinearGradient(
+              colors: [brightColor, brightColor, dimColor, dimColor],
+              stops: [0.0, progress, edge, 1.0],
+            ).createShader(Rect.fromLTWH(0, 0, textWidth, textHeight));
+          final karaokeStyle = TextStyle(
+            fontFamily: style.fontFamily,
+            fontSize: style.fontSize,
+            fontWeight: style.fontWeight,
+            height: style.height,
+            letterSpacing: style.letterSpacing,
+            shadows: style.shadows,
+            foreground: foregroundPaint,
+          );
+          child = CustomPaint(
+            size: Size(textWidth, textHeight),
+            painter: _KaraokeTextPainter(text: line.text, style: karaokeStyle),
           );
         }
 
         if (!isOverflow) {
+          if (active && line.hasExactTiming) {
+            return Align(
+              alignment: centered ? Alignment.center : Alignment.centerLeft,
+              child: child,
+            );
+          }
           return child;
         }
 
@@ -1891,6 +1962,28 @@ class _KaraokeLine extends StatelessWidget {
         );
       },
     );
+  }
+}
+
+class _KaraokeTextPainter extends CustomPainter {
+  const _KaraokeTextPainter({required this.text, required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: style),
+      maxLines: 1,
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset.zero);
+  }
+
+  @override
+  bool shouldRepaint(covariant _KaraokeTextPainter oldDelegate) {
+    return oldDelegate.text != text || oldDelegate.style != style;
   }
 }
 
