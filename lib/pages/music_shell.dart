@@ -1754,11 +1754,7 @@ class _MusicShellState extends State<MusicShell>
   }
 
   Future<void> _openArtistFromSong(Song song) async {
-    if (song.isSpecialSource ||
-        song.playbackSource == 'bilibili' ||
-        song.playbackSource == 'netease' ||
-        song.id.startsWith('bili_') ||
-        song.id.startsWith('netease_')) {
+    if (song.isExternalSource) {
       return;
     }
     final artists = visibleSongArtists(song);
@@ -2161,11 +2157,7 @@ class _MusicShellState extends State<MusicShell>
   }
 
   Future<void> _openAlbumFromSong(Song song) async {
-    if (song.isSpecialSource ||
-        song.playbackSource == 'bilibili' ||
-        song.playbackSource == 'netease' ||
-        song.id.startsWith('bili_') ||
-        song.id.startsWith('netease_')) {
+    if (song.isExternalSource) {
       return;
     }
     final albumId = song.albumId;

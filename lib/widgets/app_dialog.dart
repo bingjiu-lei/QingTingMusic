@@ -85,7 +85,9 @@ class AppDialog extends StatelessWidget {
                     shape: BoxShape.circle,
                     gradient: RadialGradient(
                       colors: [
-                        AppColors.primary.withValues(alpha: isDark ? 0.10 : 0.06),
+                        AppColors.primary.withValues(
+                          alpha: isDark ? 0.10 : 0.06,
+                        ),
                         Colors.transparent,
                       ],
                     ),
@@ -107,7 +109,8 @@ class AppDialog extends StatelessWidget {
                             width: 38,
                             height: 38,
                             decoration: BoxDecoration(
-                              color: iconBackgroundColor ??
+                              color:
+                                  iconBackgroundColor ??
                                   AppColors.primary.withValues(
                                     alpha: isDark ? 0.14 : 0.08,
                                   ),
@@ -160,7 +163,8 @@ class AppDialog extends StatelessWidget {
                             icon: Icons.close_rounded,
                             size: 32,
                             iconSize: 18,
-                            onPressed: onClose ?? () => Navigator.of(context).pop(),
+                            onPressed:
+                                onClose ?? () => Navigator.of(context).pop(),
                           ),
                       ],
                     ),
@@ -202,24 +206,24 @@ class AppDialogButton extends StatefulWidget {
     required this.label,
     required this.onPressed,
     this.icon,
-  })  : isPrimary = true,
-        isDanger = false;
+  }) : isPrimary = true,
+       isDanger = false;
 
   const AppDialogButton.danger({
     super.key,
     required this.label,
     required this.onPressed,
     this.icon,
-  })  : isPrimary = false,
-        isDanger = true;
+  }) : isPrimary = false,
+       isDanger = true;
 
   const AppDialogButton.ghost({
     super.key,
     required this.label,
     required this.onPressed,
     this.icon,
-  })  : isPrimary = false,
-        isDanger = false;
+  }) : isPrimary = false,
+       isDanger = false;
 
   final String label;
   final VoidCallback? onPressed;
@@ -247,9 +251,7 @@ class _AppDialogButtonState extends State<AppDialogButton> {
 
     if (widget.isPrimary) {
       bg = enabled
-          ? (_hovered
-              ? AppColors.primaryPressed
-              : AppColors.primary)
+          ? (_hovered ? AppColors.primaryPressed : AppColors.primary)
           : AppColors.primary.withValues(alpha: 0.4);
       fg = Colors.white;
       borderColor = Colors.transparent;
@@ -265,8 +267,8 @@ class _AppDialogButtonState extends State<AppDialogButton> {
     } else if (widget.isDanger) {
       bg = enabled
           ? (_hovered
-              ? AppColors.danger.withValues(alpha: 0.9)
-              : AppColors.danger)
+                ? AppColors.danger.withValues(alpha: 0.9)
+                : AppColors.danger)
           : AppColors.danger.withValues(alpha: 0.4);
       fg = Colors.white;
       borderColor = Colors.transparent;
@@ -282,8 +284,8 @@ class _AppDialogButtonState extends State<AppDialogButton> {
     } else {
       bg = _hovered
           ? (isDark
-              ? Colors.white.withValues(alpha: 0.08)
-              : Colors.black.withValues(alpha: 0.05))
+                ? Colors.white.withValues(alpha: 0.08)
+                : Colors.black.withValues(alpha: 0.05))
           : Colors.transparent;
       fg = _hovered ? AppColors.text : AppColors.muted;
       borderColor = isDark
@@ -309,8 +311,8 @@ class _AppDialogButtonState extends State<AppDialogButton> {
           scale: _pressed
               ? 0.96
               : _hovered
-                  ? 1.02
-                  : 1.0,
+              ? 1.02
+              : 1.0,
           duration: const Duration(milliseconds: 90),
           curve: Curves.easeOutQuad,
           child: AnimatedContainer(
@@ -402,20 +404,14 @@ class AppDialogTextField extends StatelessWidget {
         errorText: errorText,
         counterText: '',
         prefixIcon: prefixIcon != null
-            ? Icon(
-                prefixIcon,
-                size: 18,
-                color: AppColors.muted,
-              )
+            ? Icon(prefixIcon, size: 18, color: AppColors.muted)
             : null,
         filled: true,
         fillColor: !enabled
             ? (isDark
-                ? Colors.white.withValues(alpha: 0.03)
-                : Colors.black.withValues(alpha: 0.03))
-            : (isDark
-                ? const Color(0xFF1C222B)
-                : const Color(0xFFF3F6FA)),
+                  ? Colors.white.withValues(alpha: 0.03)
+                  : Colors.black.withValues(alpha: 0.03))
+            : (isDark ? const Color(0xFF1C222B) : const Color(0xFFF3F6FA)),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 14,
           vertical: 12,
@@ -446,17 +442,11 @@ class AppDialogTextField extends StatelessWidget {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: BorderSide(
-            color: AppColors.primary,
-            width: 1.5,
-          ),
+          borderSide: BorderSide(color: AppColors.primary, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: BorderSide(
-            color: AppColors.danger,
-            width: 1.5,
-          ),
+          borderSide: BorderSide(color: AppColors.danger, width: 1.5),
         ),
       ),
       onSubmitted: onSubmitted,
@@ -486,9 +476,7 @@ class AppDialogSwitchTile extends StatelessWidget {
     final isDark = AppColors.isDark;
 
     return Material(
-      color: isDark
-          ? const Color(0xFF1C222B)
-          : const Color(0xFFF3F6FA),
+      color: isDark ? const Color(0xFF1C222B) : const Color(0xFFF3F6FA),
       borderRadius: BorderRadius.circular(AppRadius.md),
       child: InkWell(
         onTap: () => onChanged(!value),
@@ -532,7 +520,10 @@ class AppDialogSwitchTile extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         subtitle!,
-                        style: TextStyle(color: AppColors.muted, fontSize: 11.5),
+                        style: TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 11.5,
+                        ),
                       ),
                     ],
                   ],
@@ -583,7 +574,8 @@ class AppConfirmDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AppDialog(
-      icon: icon ??
+      icon:
+          icon ??
           (isDanger
               ? Icons.delete_outline_rounded
               : Icons.help_outline_rounded),
@@ -593,23 +585,13 @@ class AppConfirmDialog extends StatelessWidget {
       title: title,
       content: Text(
         content,
-        style: TextStyle(
-          color: AppColors.muted,
-          fontSize: 13.5,
-          height: 1.55,
-        ),
+        style: TextStyle(color: AppColors.muted, fontSize: 13.5, height: 1.55),
       ),
       actions: [
-        AppDialogButton.ghost(
-          label: cancelLabel,
-          onPressed: onCancel,
-        ),
+        AppDialogButton.ghost(label: cancelLabel, onPressed: onCancel),
         const SizedBox(width: 8),
         isDanger
-            ? AppDialogButton.danger(
-                label: confirmLabel,
-                onPressed: onConfirm,
-              )
+            ? AppDialogButton.danger(label: confirmLabel, onPressed: onConfirm)
             : AppDialogButton.primary(
                 label: confirmLabel,
                 onPressed: onConfirm,

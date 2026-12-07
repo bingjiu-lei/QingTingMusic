@@ -87,8 +87,13 @@ class Song {
       audioUrl.isNotEmpty &&
       (isSpecialSource || isMv || playbackQuality == 'MV');
 
-  bool get canAddToPlaylist =>
-      !isMv && !isSpecialSource && playbackSource != 'bilibili';
+  bool get isExternalSource =>
+      playbackSource == 'bilibili' ||
+      playbackSource == 'netease' ||
+      id.startsWith('bili_') ||
+      id.startsWith('netease_');
+
+  bool get canAddToPlaylist => !isMv && !isExternalSource;
 
   Song copyWith({
     String? audioUrl,
