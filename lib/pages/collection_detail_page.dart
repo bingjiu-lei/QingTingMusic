@@ -896,7 +896,9 @@ class _FacetGrid extends StatelessWidget {
     }
     return GridView.builder(
       key: storageKey,
-      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+      clipBehavior: Clip.none,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 230,
         mainAxisExtent: 76,
         mainAxisSpacing: 10,
@@ -905,34 +907,93 @@ class _FacetGrid extends StatelessWidget {
       itemCount: values.length,
       itemBuilder: (context, index) {
         final song = values[index];
-        final pixelRatio = MediaQuery.devicePixelRatioOf(context);
-        return Container(
-          decoration: BoxDecoration(
-            color: AppGlass.surface,
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            border: Border.all(color: AppGlass.border),
-          ),
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            child: InkWell(
-              onTap: onTap == null ? null : () => onTap!(song),
-              borderRadius: BorderRadius.circular(AppRadius.lg),
-              hoverColor: AppColors.surfaceHover,
-              mouseCursor: onTap == null
-                  ? SystemMouseCursors.basic
-                  : SystemMouseCursors.click,
-              child: Padding(
-                padding: EdgeInsets.all(10),
-                child: Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(artists ? 25 : 6),
+        return _FacetGridTile(
+          song: song,
+          artists: artists,
+          onTap: onTap == null ? null : () => onTap!(song),
+        );
+      },
+    );
+  }
+}
+
+class _FacetGridTile extends StatefulWidget {
+  const _FacetGridTile({
+    required this.song,
+    required this.artists,
+    required this.onTap,
+  });
+
+  final Song song;
+  final bool artists;
+  final VoidCallback? onTap;
+
+  @override
+  State<_FacetGridTile> createState() => _FacetGridTileState();
+}
+
+class _FacetGridTileState extends State<_FacetGridTile> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = AppColors.isDark;
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    final clickable = widget.onTap != null;
+    final song = widget.song;
+
+    return MouseRegion(
+      cursor: clickable ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: clickable ? (_) => setState(() => _hovered = true) : null,
+      onExit: clickable ? (_) => setState(() => _hovered = false) : null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: HoverFloatBuilder(
+          hovered: clickable && _hovered,
+          hoverOffsetY: -2.0,
+          hoverScale: 1.014,
+          builder: (context, t) {
+            final hoverBg = Color.alphaBlend(
+              AppColors.primary.withValues(alpha: isDark ? 0.14 : 0.07),
+              AppGlass.surface,
+            );
+            final hoverBorder = AppColors.primary.withValues(
+              alpha: isDark ? 0.36 : 0.24,
+            );
+            return Container(
+              decoration: BoxDecoration(
+                color: Color.lerp(AppGlass.surface, hoverBg, t),
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                border: Border.all(
+                  color: Color.lerp(AppGlass.border, hoverBorder, t)!,
+                ),
+                boxShadow: t > 0
+                    ? [
+                        BoxShadow(
+                          color: AppColors.primary.withValues(
+                            alpha: (isDark ? 0.16 : 0.12) * t,
+                          ),
+                          blurRadius: 14,
+                          offset: Offset(0, 5 * t),
+                        ),
+                      ]
+                    : (isDark ? null : AppShadows.soft),
+              ),
+              padding: const EdgeInsets.all(10),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(
+                      widget.artists ? 25 : AppRadius.sm,
+                    ),
+                    child: Transform.scale(
+                      scale: 1.0 + 0.03 * t,
                       child: Container(
                         width: 50,
                         height: 50,
                         color: AppColors.surfaceMuted,
-                        child: artists
+                        child: widget.artists
                             ? Icon(Icons.person_rounded, color: AppColors.muted)
                             : song.coverUrl == null
                             ? Icon(Icons.album_rounded, color: AppColors.muted)
@@ -944,25 +1005,27 @@ class _FacetGrid extends StatelessWidget {
                               ),
                       ),
                     ),
-                    SizedBox(width: 11),
-                    Expanded(
-                      child: Text(
-                        artists ? song.artist : song.album,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: AppColors.text,
-                          fontWeight: FontWeight.w600,
-                        ),
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Text(
+                      widget.artists ? song.artist : song.album,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: (clickable && _hovered)
+                            ? AppColors.primaryPressed
+                            : AppColors.text,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ),
-          ),
-        );
-      },
+            );
+          },
+        ),
+      ),
     );
   }
 }
