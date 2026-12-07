@@ -57,6 +57,7 @@ class CollectionDetailPage extends StatefulWidget {
     this.currentRank,
     this.allRanks,
     this.onSwitchRank,
+    this.contentEntranceOffset = Offset.zero,
   });
 
   final CollectionDetailKind kind;
@@ -93,6 +94,7 @@ class CollectionDetailPage extends StatefulWidget {
   final Song? currentSong;
   final bool isPlaying;
   final SearchCatalogItem? collectionItem;
+  final Offset contentEntranceOffset;
   final VoidCallback? onToggleCollection;
   final VoidCallback? onDeletePlaylist;
   final String? releaseDate;
@@ -434,34 +436,40 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
           ],
           const SizedBox(height: 16),
           Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                SmoothViewSwitcher(
-                  duration: const Duration(milliseconds: 180),
-                  reverseDuration: const Duration(milliseconds: 75),
-                  child: (widget.isLoading && !_hasActiveTabData)
-                      ? SongPanelSkeleton(
-                          key: ValueKey(
-                            '${widget.storageKeyPrefix}:skeleton:$selectedTab',
-                          ),
-                          showAlbum: widget.kind != CollectionDetailKind.album,
-                        )
-                      : KeyedSubtree(
-                          key: ValueKey(
-                            '${widget.storageKeyPrefix}:content:$selectedTab',
-                          ),
-                          child: _content(),
-                        ),
+            child: ClipRect(
+              child: SmoothContentEntrance(
+                beginOffset: widget.contentEntranceOffset,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    SmoothViewSwitcher(
+                      duration: const Duration(milliseconds: 180),
+                      reverseDuration: const Duration(milliseconds: 75),
+                      child: (widget.isLoading && !_hasActiveTabData)
+                          ? SongPanelSkeleton(
+                              key: ValueKey(
+                                '${widget.storageKeyPrefix}:skeleton:$selectedTab',
+                              ),
+                              showAlbum:
+                                  widget.kind != CollectionDetailKind.album,
+                            )
+                          : KeyedSubtree(
+                              key: ValueKey(
+                                '${widget.storageKeyPrefix}:content:$selectedTab',
+                              ),
+                              child: _content(),
+                            ),
+                    ),
+                    if (widget.isLoading && _hasActiveTabData)
+                      const Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        child: LinearProgressIndicator(minHeight: 2),
+                      ),
+                  ],
                 ),
-                if (widget.isLoading && _hasActiveTabData)
-                  const Positioned(
-                    left: 0,
-                    right: 0,
-                    top: 0,
-                    child: LinearProgressIndicator(minHeight: 2),
-                  ),
-              ],
+              ),
             ),
           ),
         ],

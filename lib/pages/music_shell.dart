@@ -148,6 +148,7 @@ class _MusicShellState extends State<MusicShell>
   bool detailArtistMvsHasMore = false;
   int detailArtistMvsPage = 1;
   Offset _pageTransitionOffset = const Offset(0, 0.009);
+  Offset _contentEntranceOffset = Offset.zero;
   final Map<String, _CachedCatalogDetail> _catalogDetailCache = {};
   final Map<int, List<Song>> _rankDetailCache = {};
   int _prewarmEpoch = 0;
@@ -1020,6 +1021,7 @@ class _MusicShellState extends State<MusicShell>
     }
     setState(() {
       _pageTransitionOffset = Offset.zero;
+      _contentEntranceOffset = const Offset(0, 0.014);
       detailTitle = '每日推荐';
       detailSubtitle = '${songs.length} 首';
       detailHeaderArtistName = null;
@@ -1059,6 +1061,7 @@ class _MusicShellState extends State<MusicShell>
         .toList();
     setState(() {
       _pageTransitionOffset = Offset.zero;
+      _contentEntranceOffset = const Offset(0, 0.014);
       _pushCurrentDetail();
       detailTitle = rank.cleanName;
       detailSubtitle = '精选榜单';
@@ -1114,6 +1117,7 @@ class _MusicShellState extends State<MusicShell>
         .toList();
     setState(() {
       _pageTransitionOffset = Offset.zero;
+      _contentEntranceOffset = const Offset(0, 0.012);
       detailTitle = rank.cleanName;
       detailSubtitle = '精选榜单';
       detailHeaderArtistName = null;
@@ -1289,6 +1293,7 @@ class _MusicShellState extends State<MusicShell>
     final cached = _catalogDetailCache[identity];
     setState(() {
       _pageTransitionOffset = Offset.zero;
+      _contentEntranceOffset = const Offset(0, 0.014);
       _pushCurrentDetail();
       detailTitle = item.title;
       detailSubtitle = item.subtitle;
@@ -1542,6 +1547,7 @@ class _MusicShellState extends State<MusicShell>
     }
     setState(() {
       _pageTransitionOffset = Offset.zero;
+      _contentEntranceOffset = const Offset(0, 0.014);
       _pushCurrentDetail();
       detailTitle = playlist.name;
       detailSubtitle = cachedSongs.isNotEmpty
@@ -2336,6 +2342,7 @@ class _MusicShellState extends State<MusicShell>
     if (detailHistory.isEmpty) {
       setState(() {
         _pageTransitionOffset = Offset.zero;
+        _contentEntranceOffset = Offset.zero;
         detailTitle = null;
         detailHeaderArtistName = null;
         detailPlaylist = null;
@@ -2358,6 +2365,7 @@ class _MusicShellState extends State<MusicShell>
     final previous = detailHistory.removeLast();
     setState(() {
       _pageTransitionOffset = Offset.zero;
+      _contentEntranceOffset = Offset.zero;
       detailIdentity = previous.identity;
       detailTitle = previous.title;
       detailSubtitle = previous.subtitle;
@@ -2466,6 +2474,7 @@ class _MusicShellState extends State<MusicShell>
                                     0,
                                     0.009,
                                   );
+                                  _contentEntranceOffset = Offset.zero;
                                   selectedIndex = index;
                                   detailTitle = null;
                                   detailHeaderArtistName = null;
@@ -2778,6 +2787,7 @@ class _MusicShellState extends State<MusicShell>
         currentRank: detailRank,
         allRanks: recommendationController.allRanks,
         onSwitchRank: _switchRankDetail,
+        contentEntranceOffset: _contentEntranceOffset,
       );
     }
     return switch (selectedIndex) {

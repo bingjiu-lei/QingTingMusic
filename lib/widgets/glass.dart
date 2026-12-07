@@ -293,6 +293,68 @@ class SmoothViewSwitcher extends StatelessWidget {
   }
 }
 
+/// 内容区入场微过渡：外层页面原地淡切时，仅让主体列表/卡片区做轻微上下位移。
+class SmoothContentEntrance extends StatefulWidget {
+  const SmoothContentEntrance({
+    super.key,
+    required this.child,
+    this.beginOffset = Offset.zero,
+    this.duration = const Duration(milliseconds: 185),
+  });
+
+  final Widget child;
+  final Offset beginOffset;
+  final Duration duration;
+
+  @override
+  State<SmoothContentEntrance> createState() => _SmoothContentEntranceState();
+}
+
+class _SmoothContentEntranceState extends State<SmoothContentEntrance>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _controller;
+  CurvedAnimation? _animation;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.beginOffset != Offset.zero) {
+      final controller = AnimationController(
+        vsync: this,
+        duration: widget.duration,
+      );
+      _controller = controller;
+      _animation = CurvedAnimation(
+        parent: controller,
+        curve: Curves.easeOutCubic,
+      );
+      controller.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _animation?.dispose();
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final animation = _animation;
+    if (animation == null || widget.beginOffset == Offset.zero) {
+      return widget.child;
+    }
+    return SlideTransition(
+      position: Tween<Offset>(
+        begin: widget.beginOffset,
+        end: Offset.zero,
+      ).animate(animation),
+      child: widget.child,
+    );
+  }
+}
+
 /// 悬停上浮动效：进入平滑（90ms），离开利落回落（40ms），减少快速扫过时的拖影。
 class HoverFloatBuilder extends StatefulWidget {
   const HoverFloatBuilder({

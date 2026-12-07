@@ -204,10 +204,10 @@ class _SearchPageState extends State<SearchPage> {
                     Expanded(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 1120),
-                        child: AnimatedSwitcher(
-                          duration: AppMotion.normal,
-                          switchInCurve: AppMotion.curve,
-                          switchOutCurve: Curves.easeInCubic,
+                        child: SmoothViewSwitcher(
+                          duration: const Duration(milliseconds: 180),
+                          reverseDuration: const Duration(milliseconds: 70),
+                          beginOffset: const Offset(0, 0.009),
                           child: _content(),
                         ),
                       ),
