@@ -610,89 +610,103 @@ class _PlaylistTileState extends State<_PlaylistTile> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => widget.onOpen(playlist),
-        child: AnimatedScale(
-          scale: _hovered ? 1.015 : 1.0,
-          duration: const Duration(milliseconds: 90),
-          curve: Curves.easeOutQuad,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 90),
-            curve: Curves.easeOutQuad,
-            decoration: BoxDecoration(
-              color: _hovered
-                  ? AppColors.primary.withValues(alpha: isDark ? 0.08 : 0.04)
-                  : AppGlass.surface,
-              borderRadius: BorderRadius.circular(AppRadius.lg),
-              border: Border.all(
-                color: _hovered
-                    ? AppColors.primary.withValues(alpha: isDark ? 0.22 : 0.12)
-                    : AppGlass.border,
+        child: HoverFloatBuilder(
+          hovered: _hovered,
+          hoverOffsetY: -2.0,
+          hoverScale: 1.014,
+          builder: (context, t) {
+            final hoverBg = Color.alphaBlend(
+              AppColors.primary.withValues(alpha: isDark ? 0.14 : 0.07),
+              AppGlass.surface,
+            );
+            final hoverBorder = AppColors.primary.withValues(
+              alpha: isDark ? 0.36 : 0.24,
+            );
+            return Container(
+              decoration: BoxDecoration(
+                color: Color.lerp(AppGlass.surface, hoverBg, t),
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                border: Border.all(
+                  color: Color.lerp(AppGlass.border, hoverBorder, t)!,
+                ),
+                boxShadow: t > 0
+                    ? [
+                        BoxShadow(
+                          color: AppColors.primary.withValues(
+                            alpha: (isDark ? 0.16 : 0.12) * t,
+                          ),
+                          blurRadius: 14,
+                          offset: Offset(0, 5 * t),
+                        ),
+                      ]
+                    : (isDark ? null : AppShadows.soft),
               ),
-              boxShadow: isDark ? null : AppShadows.soft,
-            ),
-            padding: const EdgeInsets.all(10),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                  child: AnimatedScale(
-                    scale: _hovered ? 1.03 : 1.0,
-                    duration: const Duration(milliseconds: 90),
-                    curve: Curves.easeOutQuad,
-                    child: Container(
-                      width: 52,
-                      height: 52,
-                      color: AppColors.surfaceMuted,
-                      child: playlist.coverUrl == null
-                          ? Icon(
-                              playlist.kind == MusicPlaylistKind.album
-                                  ? Icons.album_rounded
-                                  : Icons.queue_music_rounded,
-                              color: AppColors.muted,
-                            )
-                          : Image.network(
-                              playlist.coverUrl!,
-                              fit: BoxFit.cover,
-                              cacheWidth: (52 * pixelRatio).round(),
-                              gaplessPlayback: true,
-                              errorBuilder: (_, _, _) => Icon(
-                                Icons.queue_music_rounded,
+              padding: const EdgeInsets.all(10),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    child: Transform.scale(
+                      scale: 1.0 + 0.03 * t,
+                      child: Container(
+                        width: 52,
+                        height: 52,
+                        color: AppColors.surfaceMuted,
+                        child: playlist.coverUrl == null
+                            ? Icon(
+                                playlist.kind == MusicPlaylistKind.album
+                                    ? Icons.album_rounded
+                                    : Icons.queue_music_rounded,
                                 color: AppColors.muted,
+                              )
+                            : Image.network(
+                                playlist.coverUrl!,
+                                fit: BoxFit.cover,
+                                cacheWidth: (52 * pixelRatio).round(),
+                                gaplessPlayback: true,
+                                errorBuilder: (_, _, _) => Icon(
+                                  Icons.queue_music_rounded,
+                                  color: AppColors.muted,
+                                ),
                               ),
-                            ),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        playlist.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: _hovered
-                              ? AppColors.primaryPressed
-                              : AppColors.text,
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          playlist.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: _hovered
+                                ? AppColors.primaryPressed
+                                : AppColors.text,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        '${playlist.songCount} 首',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: AppColors.muted, fontSize: 12),
-                      ),
-                    ],
+                        const SizedBox(height: 3),
+                        Text(
+                          '${playlist.songCount} 首',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );

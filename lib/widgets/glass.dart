@@ -292,3 +292,85 @@ class SmoothViewSwitcher extends StatelessWidget {
     );
   }
 }
+
+/// 悬停上浮动效：进入平滑（90ms），离开利落回落（40ms），减少快速扫过时的拖影。
+class HoverFloatBuilder extends StatefulWidget {
+  const HoverFloatBuilder({
+    super.key,
+    required this.hovered,
+    required this.builder,
+    this.duration = const Duration(milliseconds: 90),
+    this.reverseDuration = const Duration(milliseconds: 40),
+    this.hoverOffsetY = -2.0,
+    this.hoverScale = 1.0,
+  });
+
+  final bool hovered;
+  final Widget Function(BuildContext context, double t) builder;
+  final Duration duration;
+  final Duration reverseDuration;
+  final double hoverOffsetY;
+  final double hoverScale;
+
+  @override
+  State<HoverFloatBuilder> createState() => _HoverFloatBuilderState();
+}
+
+class _HoverFloatBuilderState extends State<HoverFloatBuilder>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: widget.duration,
+    reverseDuration: widget.reverseDuration,
+    value: widget.hovered ? 1.0 : 0.0,
+  );
+
+  late final CurvedAnimation _animation = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeInQuad,
+  );
+
+  @override
+  void didUpdateWidget(covariant HoverFloatBuilder oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.hovered != oldWidget.hovered) {
+      if (widget.hovered) {
+        _controller.forward();
+      } else {
+        _controller.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _animation.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _animation,
+      builder: (context, _) {
+        final t = _animation.value;
+        Widget child = widget.builder(context, t);
+        if (widget.hoverScale != 1.0 && t > 0) {
+          child = Transform.scale(
+            scale: 1.0 + (widget.hoverScale - 1.0) * t,
+            child: child,
+          );
+        }
+        if (widget.hoverOffsetY != 0.0 && t > 0) {
+          child = Transform.translate(
+            offset: Offset(0, widget.hoverOffsetY * t),
+            child: child,
+          );
+        }
+        return child;
+      },
+    );
+  }
+}

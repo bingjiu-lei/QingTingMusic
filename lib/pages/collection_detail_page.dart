@@ -757,79 +757,93 @@ class _CatalogGridTileState extends State<_CatalogGridTile> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => widget.onTap(item),
-        child: AnimatedScale(
-          scale: _hovered ? 1.015 : 1.0,
-          duration: const Duration(milliseconds: 90),
-          curve: Curves.easeOutQuad,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 90),
-            curve: Curves.easeOutQuad,
-            decoration: BoxDecoration(
-              color: _hovered
-                  ? AppColors.primary.withValues(alpha: isDark ? 0.08 : 0.04)
-                  : AppGlass.surface,
-              borderRadius: BorderRadius.circular(AppRadius.lg),
-              border: Border.all(
-                color: _hovered
-                    ? AppColors.primary.withValues(alpha: isDark ? 0.22 : 0.12)
-                    : AppGlass.border,
+        child: HoverFloatBuilder(
+          hovered: _hovered,
+          hoverOffsetY: -2.0,
+          hoverScale: 1.014,
+          builder: (context, t) {
+            final hoverBg = Color.alphaBlend(
+              AppColors.primary.withValues(alpha: isDark ? 0.14 : 0.07),
+              AppGlass.surface,
+            );
+            final hoverBorder = AppColors.primary.withValues(
+              alpha: isDark ? 0.36 : 0.24,
+            );
+            return Container(
+              decoration: BoxDecoration(
+                color: Color.lerp(AppGlass.surface, hoverBg, t),
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                border: Border.all(
+                  color: Color.lerp(AppGlass.border, hoverBorder, t)!,
+                ),
+                boxShadow: t > 0
+                    ? [
+                        BoxShadow(
+                          color: AppColors.primary.withValues(
+                            alpha: (isDark ? 0.16 : 0.12) * t,
+                          ),
+                          blurRadius: 14,
+                          offset: Offset(0, 5 * t),
+                        ),
+                      ]
+                    : (isDark ? null : AppShadows.soft),
               ),
-              boxShadow: isDark ? null : AppShadows.soft,
-            ),
-            padding: const EdgeInsets.all(10),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                  child: AnimatedScale(
-                    scale: _hovered ? 1.03 : 1.0,
-                    duration: const Duration(milliseconds: 90),
-                    curve: Curves.easeOutQuad,
-                    child: Container(
-                      width: 50,
-                      height: 50,
-                      color: AppColors.surfaceMuted,
-                      child: item.imageUrl == null
-                          ? Icon(Icons.album_rounded, color: AppColors.muted)
-                          : Image.network(
-                              item.imageUrl!,
-                              fit: BoxFit.cover,
-                              cacheWidth: (50 * pixelRatio).round(),
-                              gaplessPlayback: true,
-                            ),
+              padding: const EdgeInsets.all(10),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    child: Transform.scale(
+                      scale: 1.0 + 0.03 * t,
+                      child: Container(
+                        width: 50,
+                        height: 50,
+                        color: AppColors.surfaceMuted,
+                        child: item.imageUrl == null
+                            ? Icon(Icons.album_rounded, color: AppColors.muted)
+                            : Image.network(
+                                item.imageUrl!,
+                                fit: BoxFit.cover,
+                                cacheWidth: (50 * pixelRatio).round(),
+                                gaplessPlayback: true,
+                              ),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 11),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: _hovered
-                              ? AppColors.primaryPressed
-                              : AppColors.text,
-                          fontWeight: FontWeight.w600,
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: _hovered
+                                ? AppColors.primaryPressed
+                                : AppColors.text,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        item.formattedReleaseDate ?? item.subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: AppColors.muted, fontSize: 12),
-                      ),
-                    ],
+                        const SizedBox(height: 4),
+                        Text(
+                          item.formattedReleaseDate ?? item.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );
