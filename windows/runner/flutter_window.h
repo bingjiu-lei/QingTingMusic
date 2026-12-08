@@ -61,6 +61,7 @@ class FlutterWindow : public Win32Window {
   std::vector<uint8_t> cover_bgra_;
   int cover_width_ = 0;
   int cover_height_ = 0;
+  int last_thumbnail_side_ = 0;
   std::vector<uint32_t> cached_preview_pixels_;
   int cached_preview_width_ = 0;
   int cached_preview_height_ = 0;
@@ -73,6 +74,7 @@ class FlutterWindow : public Win32Window {
   void UpdateWindowTitle(const std::wstring& title,
                          const std::wstring& artist);
   void SetTaskbarThumbnailEnabled(bool enabled);
+  void PushIconicThumbnail(HWND hwnd);
   HBITMAP CreateCoverThumbnailBitmap(int max_width, int max_height);
   void CacheLivePreviewSnapshot(HWND hwnd);
   void ClearLivePreviewSnapshot();

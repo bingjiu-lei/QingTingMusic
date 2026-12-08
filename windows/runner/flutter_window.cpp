@@ -726,7 +726,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                             sizeof(value));
       DwmSetWindowAttribute(hwnd, DWMWA_HAS_ICONIC_BITMAP, &value,
                             sizeof(value));
-      DwmInvalidateIconicBitmaps(hwnd);
+      PushIconicThumbnail(hwnd);
     }
     return 0;
   }
@@ -734,6 +734,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if (message == WM_DWMSENDICONICTHUMBNAIL) {
     const int max_width = HIWORD(lparam);
     const int max_height = LOWORD(lparam);
+    const int side = std::min(max_width, max_height);
+    if (side > 0) {
+      last_thumbnail_side_ = side;
+    }
     HBITMAP bitmap = CreateCoverThumbnailBitmap(max_width, max_height);
     if (bitmap) {
       DwmSetIconicThumbnail(hwnd, bitmap, 0);
@@ -933,7 +937,7 @@ void FlutterWindow::SetupMediaChannel() {
             cover_height_ = 0;
           }
           if (iconic_thumbnail_enabled_ && GetHandle()) {
-            DwmInvalidateIconicBitmaps(GetHandle());
+            PushIconicThumbnail(GetHandle());
           }
           result->Success();
           return;
@@ -1151,7 +1155,7 @@ void FlutterWindow::UpdateAccentColor(unsigned int argb) {
   }
 
   if (iconic_thumbnail_enabled_ && cover_bgra_.empty() && GetHandle()) {
-    DwmInvalidateIconicBitmaps(GetHandle());
+    PushIconicThumbnail(GetHandle());
   }
 }
 
@@ -1179,8 +1183,36 @@ void FlutterWindow::SetTaskbarThumbnailEnabled(bool enabled) {
   DwmSetWindowAttribute(hwnd, DWMWA_HAS_ICONIC_BITMAP, &value, sizeof(value));
   iconic_thumbnail_enabled_ = enabled;
   if (enabled) {
-    DwmInvalidateIconicBitmaps(hwnd);
+    PushIconicThumbnail(hwnd);
   }
+}
+
+void FlutterWindow::PushIconicThumbnail(HWND hwnd) {
+  if (!hwnd || !iconic_thumbnail_enabled_) return;
+  int side = last_thumbnail_side_;
+  if (side <= 0) {
+    HDC hdc = GetDC(hwnd);
+    int dpi = hdc ? GetDeviceCaps(hdc, LOGPIXELSX) : 96;
+    if (hdc) ReleaseDC(hwnd, hdc);
+    if (dpi <= 0) dpi = 96;
+    side = MulDiv(120, dpi, 96);
+    side = std::clamp(side, 96, 200);
+  }
+  HBITMAP bitmap = CreateCoverThumbnailBitmap(side, side);
+  if (bitmap) {
+    HRESULT hr = DwmSetIconicThumbnail(hwnd, bitmap, 0);
+    DeleteObject(bitmap);
+    if (SUCCEEDED(hr)) return;
+  }
+  if (side != 120) {
+    HBITMAP fallback = CreateCoverThumbnailBitmap(120, 120);
+    if (fallback) {
+      HRESULT hr = DwmSetIconicThumbnail(hwnd, fallback, 0);
+      DeleteObject(fallback);
+      if (SUCCEEDED(hr)) return;
+    }
+  }
+  DwmInvalidateIconicBitmaps(hwnd);
 }
 
 HBITMAP FlutterWindow::CreateCoverThumbnailBitmap(int max_width,
