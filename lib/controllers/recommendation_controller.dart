@@ -113,20 +113,30 @@ class RecommendationController extends ChangeNotifier {
   bool loadingActiveRank = false;
   String? activeRankError;
   int _activeRankRequestVersion = 0;
+  String? _rankLoadedDate;
+
+  String _todayKey() {
+    final now = DateTime.now();
+    return '${now.year}-${now.month}-${now.day}';
+  }
 
   List<RankChartItem> get featuredRanks => allRanks;
   bool get loadingRanks => loadingActiveRank;
   String? get ranksError => activeRankError;
 
   Future<void> initActiveRank({bool refresh = false}) async {
-    if (activeRank != null && !refresh && activeRankSongs.isNotEmpty) return;
+    final today = _todayKey();
+    final shouldRefresh = refresh || _rankLoadedDate != today;
+    if (activeRank != null && !shouldRefresh && activeRankSongs.isNotEmpty) {
+      return;
+    }
     final request = ++_activeRankRequestVersion;
     loadingActiveRank = true;
     activeRankError = null;
     notifyListeners();
 
     try {
-      if (allRanks.isEmpty || refresh) {
+      if (allRanks.isEmpty || shouldRefresh) {
         allRanks = await repository.getAllRanks();
       }
 
@@ -157,6 +167,7 @@ class RecommendationController extends ChangeNotifier {
         );
         if (request != _activeRankRequestVersion) return;
         activeRankSongs = songs;
+        if (songs.isNotEmpty) _rankLoadedDate = today;
       } else {
         activeRankSongs = const [];
       }
@@ -209,16 +220,23 @@ class RecommendationController extends ChangeNotifier {
   String fmMode = 'normal';
   int fmSongPoolId = 0;
   int _fmRequestVersion = 0;
+  String? _dailyLoadedDate;
 
   Future<void> loadDaily({bool refresh = false}) async {
-    unawaited(initActiveRank(refresh: refresh));
-    if (loadingDaily || (!refresh && dailySongs.isNotEmpty)) return;
+    final today = _todayKey();
+    final shouldRefresh = refresh || _dailyLoadedDate != today;
+    unawaited(initActiveRank(refresh: shouldRefresh));
+    if (loadingDaily || (!shouldRefresh && dailySongs.isNotEmpty)) return;
     loadingDaily = true;
     dailyError = null;
     notifyListeners();
     try {
       dailySongs = await repository.getDailyRecommendations();
-      if (dailySongs.isEmpty) dailyError = '今天的推荐暂时还没准备好';
+      if (dailySongs.isEmpty) {
+        dailyError = '今天的推荐暂时还没准备好';
+      } else {
+        _dailyLoadedDate = today;
+      }
     } on AuthenticationRequiredException {
       dailyError = '登录后即可获取每日推荐';
     } catch (_) {
@@ -381,6 +399,8 @@ class RecommendationController extends ChangeNotifier {
 
   void clearAccountState() {
     _fmRequestVersion++;
+    _dailyLoadedDate = null;
+    _rankLoadedDate = null;
     dailySongs = const [];
     fmSongs = const [];
     dailyError = null;

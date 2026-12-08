@@ -886,9 +886,12 @@ class _MusicShellState extends State<MusicShell>
         (_activeUserId != null &&
             nextUserId != null &&
             _activeUserId != nextUserId);
+    final wasLoggedOut = _activeUserId == null && nextUserId != null;
     _activeUserId = nextUserId;
     if (shouldReset) {
       unawaited(_resetAccountScopedData(reloadAfterLogin: nextUserId != null));
+    } else if (wasLoggedOut && selectedIndex == 2) {
+      unawaited(recommendationController.loadDaily(refresh: true));
     }
     _refresh();
   }
