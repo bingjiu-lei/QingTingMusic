@@ -1285,17 +1285,17 @@ HBITMAP FlutterWindow::CreateCoverThumbnailBitmap(int max_width,
 }
 
 namespace {
-bool CaptureClientPixels(HWND hwnd, std::vector<uint32_t>& out_pixels,
-                         int& out_width, int& out_height, POINT& out_offset) {
-  if (!hwnd || !IsWindowVisible(hwnd) || IsIconic(hwnd)) return false;
+HBITMAP CaptureClientBitmap(HWND hwnd, void** out_bits, int& out_width,
+                            int& out_height, POINT& out_offset) {
+  if (!hwnd || !IsWindowVisible(hwnd) || IsIconic(hwnd)) return nullptr;
   RECT frame_rect = {};
   RECT client_rect = {};
   if (!GetClientRect(hwnd, &client_rect)) {
-    return false;
+    return nullptr;
   }
   const int width = client_rect.right - client_rect.left;
   const int height = client_rect.bottom - client_rect.top;
-  if (width <= 0 || height <= 0) return false;
+  if (width <= 0 || height <= 0) return nullptr;
 
   POINT client_tl = {0, 0};
   ClientToScreen(hwnd, &client_tl);
@@ -1311,7 +1311,7 @@ bool CaptureClientPixels(HWND hwnd, std::vector<uint32_t>& out_pixels,
   HBITMAP bitmap = CreateTopDown32Dib(width, height, &bits);
   if (!bitmap || !bits) {
     if (bitmap) DeleteObject(bitmap);
-    return false;
+    return nullptr;
   }
 
   HDC screen = GetDC(hwnd);
@@ -1325,54 +1325,36 @@ bool CaptureClientPixels(HWND hwnd, std::vector<uint32_t>& out_pixels,
 
   if (!captured) {
     DeleteObject(bitmap);
-    return false;
+    return nullptr;
   }
 
   const size_t count = static_cast<size_t>(width) * static_cast<size_t>(height);
-  const auto* src = static_cast<const uint32_t*>(bits);
+  auto* pixels = static_cast<uint32_t*>(bits);
   bool has_content = false;
   const size_t step = std::max<size_t>(1, count / 1024);
   for (size_t i = 0; i < count; i += step) {
-    if ((src[i] & 0x00FFFFFFu) != 0) {
+    if ((pixels[i] & 0x00FFFFFFu) != 0) {
       has_content = true;
       break;
     }
   }
   if (!has_content) {
     DeleteObject(bitmap);
-    return false;
+    return nullptr;
   }
 
-  out_pixels.resize(count);
   for (size_t i = 0; i < count; ++i) {
-    out_pixels[i] = src[i] | 0xFF000000u;
+    pixels[i] |= 0xFF000000u;
   }
+  if (out_bits) *out_bits = bits;
   out_width = width;
   out_height = height;
-  DeleteObject(bitmap);
-  return true;
-}
-
-HBITMAP CreateDibFromPixels(const std::vector<uint32_t>& pixels, int width,
-                            int height) {
-  if (width <= 0 || height <= 0 ||
-      pixels.size() != static_cast<size_t>(width) * static_cast<size_t>(height)) {
-    return nullptr;
-  }
-  void* bits = nullptr;
-  HBITMAP bitmap = CreateTopDown32Dib(width, height, &bits);
-  if (!bitmap || !bits) {
-    if (bitmap) DeleteObject(bitmap);
-    return nullptr;
-  }
-  std::memcpy(bits, pixels.data(), pixels.size() * sizeof(uint32_t));
   return bitmap;
 }
 
-HBITMAP CreateScaledDibFromPixels(const std::vector<uint32_t>& pixels,
-                                  int src_w, int src_h, int dst_w, int dst_h) {
-  if (src_w <= 0 || src_h <= 0 || dst_w <= 0 || dst_h <= 0 ||
-      pixels.size() != static_cast<size_t>(src_w) * static_cast<size_t>(src_h)) {
+HBITMAP CreateScaledDibFromBits(const void* src_bits, int src_w, int src_h,
+                                int dst_w, int dst_h) {
+  if (!src_bits || src_w <= 0 || src_h <= 0 || dst_w <= 0 || dst_h <= 0) {
     return nullptr;
   }
   void* bits = nullptr;
@@ -1383,7 +1365,7 @@ HBITMAP CreateScaledDibFromPixels(const std::vector<uint32_t>& pixels,
   }
   Gdiplus::Bitmap src(
       src_w, src_h, src_w * 4, PixelFormat32bppPARGB,
-      const_cast<BYTE*>(reinterpret_cast<const BYTE*>(pixels.data())));
+      const_cast<BYTE*>(static_cast<const BYTE*>(src_bits)));
   Gdiplus::Bitmap dst(dst_w, dst_h, dst_w * 4, PixelFormat32bppPARGB,
                       static_cast<BYTE*>(bits));
   Gdiplus::Graphics g(&dst);
@@ -1396,12 +1378,15 @@ HBITMAP CreateScaledDibFromPixels(const std::vector<uint32_t>& pixels,
 
 void FlutterWindow::CacheLivePreviewSnapshot(HWND hwnd) {
   if (!iconic_thumbnail_enabled_) return;
-  std::vector<uint32_t> pixels;
+  void* bits = nullptr;
   int width = 0;
   int height = 0;
   POINT offset = {0, 0};
-  if (CaptureClientPixels(hwnd, pixels, width, height, offset)) {
-    cached_preview_pixels_ = std::move(pixels);
+  HBITMAP bitmap = CaptureClientBitmap(hwnd, &bits, width, height, offset);
+  if (bitmap) {
+    ClearLivePreviewSnapshot();
+    cached_preview_bitmap_ = bitmap;
+    cached_preview_bits_ = bits;
     cached_preview_width_ = width;
     cached_preview_height_ = height;
     cached_preview_offset_ = offset;
@@ -1409,60 +1394,64 @@ void FlutterWindow::CacheLivePreviewSnapshot(HWND hwnd) {
 }
 
 void FlutterWindow::ClearLivePreviewSnapshot() {
-  std::vector<uint32_t>().swap(cached_preview_pixels_);
+  if (cached_preview_bitmap_) {
+    DeleteObject(cached_preview_bitmap_);
+    cached_preview_bitmap_ = nullptr;
+  }
+  cached_preview_bits_ = nullptr;
   cached_preview_width_ = 0;
   cached_preview_height_ = 0;
   cached_preview_offset_ = {0, 0};
 }
 
 void FlutterWindow::SendLivePreviewBitmap(HWND hwnd) {
-  std::vector<uint32_t> live_pixels;
-  int width = 0;
-  int height = 0;
-  POINT offset = {0, 0};
-  if (CaptureClientPixels(hwnd, live_pixels, width, height, offset)) {
-    HBITMAP bitmap = CreateDibFromPixels(live_pixels, width, height);
-    if (bitmap) {
-      DwmSetIconicLivePreviewBitmap(hwnd, bitmap, &offset, 0);
-      DeleteObject(bitmap);
+  const bool use_cache =
+      cached_preview_bitmap_ != nullptr &&
+      (IsIconic(hwnd) || GetForegroundWindow() != hwnd);
+  if (use_cache) {
+    POINT cached_offset = cached_preview_offset_;
+    const HRESULT hr = DwmSetIconicLivePreviewBitmap(
+        hwnd, cached_preview_bitmap_, &cached_offset, 0);
+    if (SUCCEEDED(hr)) {
+      return;
     }
-    return;
-  }
 
-  if (cached_preview_pixels_.empty() || cached_preview_width_ <= 0 ||
-      cached_preview_height_ <= 0) {
-    return;
-  }
-
-  HBITMAP bitmap = CreateDibFromPixels(
-      cached_preview_pixels_, cached_preview_width_, cached_preview_height_);
-  if (!bitmap) return;
-  POINT cached_offset = cached_preview_offset_;
-  const HRESULT hr =
-      DwmSetIconicLivePreviewBitmap(hwnd, bitmap, &cached_offset, 0);
-  DeleteObject(bitmap);
-
-  if (FAILED(hr)) {
-    WINDOWPLACEMENT placement = {sizeof(placement)};
-    if (GetWindowPlacement(hwnd, &placement)) {
-      const int normal_w =
-          (placement.rcNormalPosition.right - placement.rcNormalPosition.left) -
-          16;
-      const int normal_h =
-          (placement.rcNormalPosition.bottom - placement.rcNormalPosition.top) -
-          8;
-      if (normal_w > 0 && normal_h > 0) {
-        EnsureGdiplusInitialized();
-        HBITMAP scaled = CreateScaledDibFromPixels(
-            cached_preview_pixels_, cached_preview_width_,
-            cached_preview_height_, normal_w, normal_h);
-        if (scaled) {
-          POINT zero_offset = {0, 0};
-          DwmSetIconicLivePreviewBitmap(hwnd, scaled, &zero_offset, 0);
-          DeleteObject(scaled);
+    if (cached_preview_bits_ != nullptr && cached_preview_width_ > 0 &&
+        cached_preview_height_ > 0) {
+      WINDOWPLACEMENT placement = {sizeof(placement)};
+      if (GetWindowPlacement(hwnd, &placement)) {
+        const int normal_w =
+            (placement.rcNormalPosition.right -
+             placement.rcNormalPosition.left) -
+            16;
+        const int normal_h =
+            (placement.rcNormalPosition.bottom -
+             placement.rcNormalPosition.top) -
+            8;
+        if (normal_w > 0 && normal_h > 0) {
+          EnsureGdiplusInitialized();
+          HBITMAP scaled = CreateScaledDibFromBits(
+              cached_preview_bits_, cached_preview_width_,
+              cached_preview_height_, normal_w, normal_h);
+          if (scaled) {
+            POINT zero_offset = {0, 0};
+            DwmSetIconicLivePreviewBitmap(hwnd, scaled, &zero_offset, 0);
+            DeleteObject(scaled);
+            return;
+          }
         }
       }
     }
+  }
+
+  int width = 0;
+  int height = 0;
+  POINT offset = {0, 0};
+  HBITMAP live_bitmap =
+      CaptureClientBitmap(hwnd, nullptr, width, height, offset);
+  if (live_bitmap) {
+    DwmSetIconicLivePreviewBitmap(hwnd, live_bitmap, &offset, 0);
+    DeleteObject(live_bitmap);
   }
 }
 

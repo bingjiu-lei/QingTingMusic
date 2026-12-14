@@ -27,6 +27,7 @@ import '../services/app_preferences_service.dart';
 import '../services/app_shortcut_service.dart';
 import '../services/cache_management_service.dart';
 import '../services/cover_palette_service.dart';
+import '../services/crash_log_service.dart';
 import '../services/developer_mode_service.dart';
 import '../services/kugou_api_client.dart';
 import '../services/search_history_service.dart';
@@ -2523,7 +2524,7 @@ class _MusicShellState extends State<MusicShell>
                                   milliseconds: 65,
                                 ),
                                 beginOffset: _pageTransitionOffset,
-                                child: _selectedPage(),
+                                child: _safeSelectedPage(),
                               ),
                             ),
                           ],
@@ -2712,6 +2713,60 @@ class _MusicShellState extends State<MusicShell>
         },
       ),
     );
+  }
+
+  Widget _safeSelectedPage() {
+    try {
+      return _selectedPage();
+    } catch (error, stack) {
+      CrashLogService.record(
+        error,
+        stack,
+        source: 'MusicShell._selectedPage',
+        context: 'selectedIndex=$selectedIndex detailTitle=$detailTitle',
+      );
+      return Center(
+        key: const ValueKey('shell-page-error-fallback'),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '当前页面渲染出现异常',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: Theme.of(context).colorScheme.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '错误日志已写入 ${CrashLogService.logFile.path}',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: () {
+                    setState(() {
+                      detailTitle = null;
+                      selectedIndex = 0;
+                    });
+                  },
+                  child: const Text('返回我的音乐'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
   }
 
   Widget _selectedPage() {

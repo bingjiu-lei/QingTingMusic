@@ -62,7 +62,8 @@ class FlutterWindow : public Win32Window {
   int cover_width_ = 0;
   int cover_height_ = 0;
   int last_thumbnail_side_ = 0;
-  std::vector<uint32_t> cached_preview_pixels_;
+  HBITMAP cached_preview_bitmap_ = nullptr;
+  void* cached_preview_bits_ = nullptr;
   int cached_preview_width_ = 0;
   int cached_preview_height_ = 0;
   POINT cached_preview_offset_ = {0, 0};

@@ -9,6 +9,7 @@ import 'package:window_manager/window_manager.dart';
 import 'app.dart';
 import 'services/app_preferences_service.dart';
 import 'services/app_storage_service.dart';
+import 'services/crash_log_service.dart';
 import 'services/single_instance_service.dart';
 
 Future<void> main() async {
@@ -17,6 +18,7 @@ Future<void> main() async {
   JustAudioMediaKit.title = '晴听音乐';
   JustAudioMediaKit.ensureInitialized(windows: true, linux: false);
   await AppStorageService.initialize();
+  CrashLogService.install();
   if (Platform.isWindows) {
     await windowManager.ensureInitialized();
     final singleInstance = SingleInstanceService(
