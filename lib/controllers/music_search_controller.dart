@@ -46,6 +46,75 @@ class MusicSearchController extends ChangeNotifier {
   final Map<String, List<SearchCatalogItem>> _catalogCache = {};
   final Map<String, Future<List<SearchCatalogItem>>> _catalogRequests = {};
 
+  static final _normalizePattern = RegExp(r'[\s\-·•._()（）]+');
+
+  /// 单曲搜索结果顶部展示的高相关度歌手（复用已预取的歌手搜索结果）。
+  SearchCatalogItem? get matchedArtist {
+    final query = keyword.trim();
+    if (!hasSearched ||
+        category != SearchCategory.song ||
+        query.isEmpty ||
+        results.isEmpty) {
+      return null;
+    }
+    final candidates = _catalogCache['${SearchCategory.artist.name}:$query'];
+    if (candidates == null || candidates.isEmpty) return null;
+    final topArtist = candidates.first;
+    return _isRelevantArtistMatch(query, topArtist.title, results)
+        ? topArtist
+        : null;
+  }
+
+  static String _normalizeMatchText(String value) {
+    return value.trim().toLowerCase().replaceAll(_normalizePattern, '');
+  }
+
+  static bool _songMatchesArtist(Song song, String normalizedArtist) {
+    if (normalizedArtist.isEmpty) return false;
+    if (song.artists.isNotEmpty) {
+      for (final artist in song.artists) {
+        if (_normalizeMatchText(artist.name) == normalizedArtist) {
+          return true;
+        }
+      }
+    }
+    final songArtist = _normalizeMatchText(song.artist);
+    return songArtist == normalizedArtist ||
+        songArtist.contains(normalizedArtist);
+  }
+
+  static bool _isRelevantArtistMatch(
+    String query,
+    String artistTitle,
+    List<Song> songs,
+  ) {
+    final normQuery = _normalizeMatchText(query);
+    final normTitle = _normalizeMatchText(artistTitle);
+    if (normQuery.isEmpty || normTitle.isEmpty) return false;
+
+    final topTenMatches = songs
+        .take(10)
+        .where((song) => _songMatchesArtist(song, normTitle))
+        .length;
+    if (normTitle == normQuery) {
+      return topTenMatches >= 1;
+    }
+
+    final topFiveMatches = songs
+        .take(5)
+        .where((song) => _songMatchesArtist(song, normTitle))
+        .length;
+    if (topFiveMatches >= 2) {
+      return true;
+    }
+
+    final partialNameMatch =
+        normQuery.length >= 2 &&
+        (normTitle.contains(normQuery) ||
+            (normTitle.length >= 2 && normQuery.contains(normTitle)));
+    return partialNameMatch && topFiveMatches >= 1;
+  }
+
   Future<void> initialize() async {
     final values = await Future.wait<Object>([
       historyService.load(),
@@ -110,6 +179,25 @@ class MusicSearchController extends ChangeNotifier {
         final cacheKey = category == SearchCategory.bilibili
             ? '${otherSource.name}:$query'
             : query;
+        Future<List<SearchCatalogItem>?>? artistFuture;
+        if (category == SearchCategory.song) {
+          final artistKey = '${SearchCategory.artist.name}:$query';
+          if (!_catalogCache.containsKey(artistKey)) {
+            artistFuture = _loadCatalog(query, SearchCategory.artist)
+                .then<List<SearchCatalogItem>?>((items) {
+                  _catalogCache[artistKey] = items;
+                  if (request == _searchRequest &&
+                      !isLoading &&
+                      category == SearchCategory.song &&
+                      keyword.trim() == query &&
+                      hasSearched) {
+                    notifyListeners();
+                  }
+                  return items;
+                })
+                .catchError((_) => null);
+          }
+        }
         final cached = _songCache[cacheKey];
         final songs = _usableSongCache(cached)
             ? cached!
@@ -118,6 +206,12 @@ class MusicSearchController extends ChangeNotifier {
                         ? await repository.searchNeteaseSongs(query)
                         : await repository.searchBilibiliSongs(query))
                   : await repository.searchSongs(query));
+        if (artistFuture != null) {
+          await artistFuture.timeout(
+            const Duration(milliseconds: 350),
+            onTimeout: () => null,
+          );
+        }
         // 请求已被更新的搜索作废时不回写，避免先发后至覆盖新结果。
         if (request != _searchRequest) return;
         results = songs;
@@ -224,8 +318,8 @@ class MusicSearchController extends ChangeNotifier {
 
   Future<void> _prefetchCatalog(String query) async {
     for (final value in [
-      SearchCategory.playlist,
       SearchCategory.artist,
+      SearchCategory.playlist,
       SearchCategory.album,
       if (enableMvFeature) SearchCategory.mv,
     ]) {
@@ -234,10 +328,15 @@ class MusicSearchController extends ChangeNotifier {
       try {
         _catalogCache[key] = await _loadCatalog(query, value);
         unawaited(cacheService.save(_songCache, _catalogCache));
-        if (category == value && keyword.trim() == query && hasSearched) {
-          catalogResults = _catalogCache[key]!;
-          isLoading = false;
-          notifyListeners();
+        if (keyword.trim() == query && hasSearched) {
+          if (category == value) {
+            catalogResults = _catalogCache[key]!;
+            isLoading = false;
+            notifyListeners();
+          } else if (value == SearchCategory.artist &&
+              category == SearchCategory.song) {
+            notifyListeners();
+          }
         }
       } catch (_) {}
     }

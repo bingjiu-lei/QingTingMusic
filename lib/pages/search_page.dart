@@ -750,13 +750,14 @@ class _SearchResultsState extends State<_SearchResults> {
                     ),
                   if (controller.category == SearchCategory.song ||
                       controller.category == SearchCategory.bilibili ||
-                      controller.category == SearchCategory.bilibili ||
                       controller.category == SearchCategory.mv)
                     ListScrollActions(
                       controller: _scrollController,
                       currentIndex: _currentIndex,
                       itemExtent: 59.0,
-                      scrollPadding: 8.0,
+                      scrollPadding: controller.matchedArtist != null
+                          ? 8.0 + _MatchedArtistStrip.totalExtent
+                          : 8.0,
                     ),
                 ],
               ),
@@ -803,6 +804,8 @@ class _SearchResultsState extends State<_SearchResults> {
           ),
         );
       }
+      final matchedArtist = controller.matchedArtist;
+      final hasMatchedArtist = matchedArtist != null;
       return SmoothMouseScroll(
         controller: _scrollController,
         child: ListView.separated(
@@ -811,22 +814,35 @@ class _SearchResultsState extends State<_SearchResults> {
           ),
           controller: _scrollController,
           physics: const ClampingScrollPhysics(),
-          padding: const EdgeInsets.only(top: 6, bottom: 20),
+          padding: EdgeInsets.only(top: hasMatchedArtist ? 14 : 6, bottom: 20),
           scrollCacheExtent: const ScrollCacheExtent.pixels(900),
-          itemCount: songs.length,
-          separatorBuilder: (_, _) => Divider(
-            height: 1,
-            thickness: 0.5,
-            color: AppColors.divider.withValues(
-              alpha: AppColors.isDark ? 0.72 : 0.8,
-            ),
-          ),
+          itemCount: songs.length + (hasMatchedArtist ? 1 : 0),
+          separatorBuilder: (_, index) {
+            if (hasMatchedArtist && index == 0) {
+              return const SizedBox.shrink();
+            }
+            return Divider(
+              height: 1,
+              thickness: 0.5,
+              color: AppColors.divider.withValues(
+                alpha: AppColors.isDark ? 0.72 : 0.8,
+              ),
+            );
+          },
           itemBuilder: (context, index) {
-            final song = songs[index];
+            if (hasMatchedArtist && index == 0) {
+              return _MatchedArtistStrip(
+                key: ValueKey('matched-artist-${matchedArtist.id}'),
+                artist: matchedArtist,
+                onTap: () => widget.onOpenCatalog(matchedArtist),
+              );
+            }
+            final songIndex = hasMatchedArtist ? index - 1 : index;
+            final song = songs[songIndex];
             return SongRow(
               key: ValueKey(song.id),
               song: song,
-              index: index,
+              index: songIndex,
               compact: true,
               isCurrent: widget.currentSong?.id == song.id,
               isPlaying: widget.isPlaying,
@@ -867,6 +883,171 @@ class _SearchResultsState extends State<_SearchResults> {
             controller.category == SearchCategory.bilibili)
         ? controller.results.isNotEmpty
         : controller.catalogResults.isNotEmpty;
+  }
+}
+
+class _MatchedArtistStrip extends StatefulWidget {
+  const _MatchedArtistStrip({
+    super.key,
+    required this.artist,
+    required this.onTap,
+  });
+
+  static const double rowHeight = 52.0;
+  static const double totalExtent = rowHeight + 14.0;
+
+  final SearchCatalogItem artist;
+  final VoidCallback onTap;
+
+  @override
+  State<_MatchedArtistStrip> createState() => _MatchedArtistStripState();
+}
+
+class _MatchedArtistStripState extends State<_MatchedArtistStrip> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = AppColors.isDark;
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    final artist = widget.artist;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: HoverFloatBuilder(
+            hovered: _hovered,
+            hoverOffsetY: -1.5,
+            hoverScale: 1.006,
+            builder: (context, t) {
+              final restBg = Color.alphaBlend(
+                AppColors.primary.withValues(alpha: isDark ? 0.08 : 0.045),
+                AppGlass.surface,
+              );
+              final hoverBg = Color.alphaBlend(
+                AppColors.primary.withValues(alpha: isDark ? 0.16 : 0.09),
+                AppGlass.surface,
+              );
+              final restBorder = Color.lerp(
+                AppGlass.border,
+                AppColors.primary.withValues(alpha: isDark ? 0.28 : 0.20),
+                0.55,
+              )!;
+              final hoverBorder = AppColors.primary.withValues(
+                alpha: isDark ? 0.44 : 0.30,
+              );
+              return Container(
+                height: _MatchedArtistStrip.rowHeight,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                decoration: BoxDecoration(
+                  color: Color.lerp(restBg, hoverBg, t),
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
+                  border: Border.all(
+                    color: Color.lerp(restBorder, hoverBorder, t)!,
+                  ),
+                  boxShadow: t > 0
+                      ? [
+                          BoxShadow(
+                            color: AppColors.primary.withValues(
+                              alpha: (isDark ? 0.14 : 0.09) * t,
+                            ),
+                            blurRadius: 12,
+                            offset: Offset(0, 3 * t),
+                          ),
+                        ]
+                      : (isDark ? null : AppShadows.soft),
+                ),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 42,
+                      child: Center(
+                        child: Text(
+                          '歌手',
+                          style: AppTypography.style(
+                            11,
+                            600,
+                            color: AppColors.primary.withValues(
+                              alpha: isDark ? 0.90 : 0.85,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    ClipOval(
+                      child: Transform.scale(
+                        scale: 1.0 + 0.03 * t,
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          color: AppColors.surfaceMuted,
+                          child:
+                              (artist.imageUrl == null ||
+                                  artist.imageUrl!.isEmpty)
+                              ? Icon(
+                                  Icons.person_rounded,
+                                  color: AppColors.muted,
+                                  size: 20,
+                                )
+                              : Image.network(
+                                  artist.imageUrl!,
+                                  fit: BoxFit.cover,
+                                  cacheWidth: (38 * pixelRatio).round(),
+                                  gaplessPlayback: true,
+                                  errorBuilder: (_, _, _) => Icon(
+                                    Icons.person_rounded,
+                                    color: AppColors.muted,
+                                    size: 20,
+                                  ),
+                                ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        artist.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.style(
+                          14,
+                          700,
+                          color: _hovered
+                              ? AppColors.primaryPressed
+                              : AppColors.text,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      '歌手主页',
+                      style: AppTypography.style(
+                        12,
+                        500,
+                        color: _hovered ? AppColors.primary : AppColors.muted,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 16,
+                      color: _hovered ? AppColors.primary : AppColors.faint,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
   }
 }
 
