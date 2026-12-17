@@ -414,7 +414,7 @@ class _PlaylistOptionRow extends StatelessWidget {
   }
 
   Widget _buildTrailing(bool isDark) {
-    if (isOperating || quickRemovingCurrent) {
+    if (isOperating || (quickRemovingCurrent && isPlayingFromThis)) {
       return SizedBox(
         width: 28,
         height: 28,
