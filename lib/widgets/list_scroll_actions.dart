@@ -32,7 +32,7 @@ class _ListScrollActionsState extends State<ListScrollActions> {
   bool _showLocate = false;
 
   void _updateVisibility() {
-    if (!mounted || !widget.controller.hasClients) return;
+    if (!mounted || widget.controller.positions.length != 1) return;
     final pos = widget.controller.position;
     final canScroll = pos.maxScrollExtent > 0;
     final showTop = canScroll && pos.pixels > 8;
@@ -79,6 +79,7 @@ class _ListScrollActionsState extends State<ListScrollActions> {
   }
 
   void _scrollToTop() {
+    if (widget.controller.positions.length != 1) return;
     widget.controller.animateTo(
       0,
       duration: const Duration(milliseconds: 300),
@@ -87,7 +88,10 @@ class _ListScrollActionsState extends State<ListScrollActions> {
   }
 
   void _scrollToCurrent() {
-    if (widget.currentIndex == null || !widget.controller.hasClients) return;
+    if (widget.currentIndex == null ||
+        widget.controller.positions.length != 1) {
+      return;
+    }
     final pos = widget.controller.position;
     final itemTop =
         widget.scrollPadding + widget.currentIndex! * widget.itemExtent;

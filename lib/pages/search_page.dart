@@ -159,9 +159,11 @@ class _SearchPageState extends State<SearchPage> {
             _focusNode.requestFocus(),
         const SingleActivator(LogicalKeyboardKey.escape): _clearSearch,
       },
-      child: LayoutBuilder(
-        builder: (context, constraints) {
+      child: Builder(
+        builder: (context) {
           final searchField = _searchField();
+          final availableHeight =
+              (MediaQuery.sizeOf(context).height - 130).clamp(320.0, 2000.0);
           return Padding(
             padding: const EdgeInsets.fromLTRB(8, 6, 14, 12),
             child: AnimatedBuilder(
@@ -180,7 +182,7 @@ class _SearchPageState extends State<SearchPage> {
                     : (isIdle
                           ? math.min(
                               76.0,
-                              math.max(24.0, constraints.maxHeight * 0.11),
+                              math.max(24.0, availableHeight * 0.11),
                             )
                           : 16.0);
                 return Column(

@@ -18,6 +18,8 @@ class ThemeController extends ChangeNotifier {
   Color? _coverAccent;
   Timer? _themeTransitionTimer;
 
+  bool get isThemeTransitioning => _themeTransitionTimer != null;
+
   Future<void> initialize() async {
     isDark = await _preferences.read(_darkModeKey) == true;
     final storedColor = await _preferences.read(_accentColorKey);
@@ -95,12 +97,12 @@ class ThemeController extends ChangeNotifier {
       AppColors.updateThemeTransition(
         Curves.easeInOutCubic.transform(progress),
       );
-      notifyListeners();
       if (progress >= 1) {
         timer.cancel();
         _themeTransitionTimer = null;
         AppColors.endThemeTransition();
       }
+      notifyListeners();
     });
   }
 

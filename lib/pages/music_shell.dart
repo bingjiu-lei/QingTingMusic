@@ -251,6 +251,11 @@ class _MusicShellState extends State<MusicShell>
       if (mounted) unawaited(_showAuthExpiredDialog());
     });
     FocusManager.instance.addEarlyKeyEventHandler(_handleGlobalKeyEvent);
+    CrashLogService.setRecoverCallback(() {
+      if (mounted) {
+        setState(() {});
+      }
+    });
     if (Platform.isWindows && widget.enableWindowControls) {
       windowManager.addListener(this);
       trayManager.addListener(this);
@@ -430,13 +435,15 @@ class _MusicShellState extends State<MusicShell>
   }
 
   void _handleThemeChanged() {
-    if (widget.themeController.coverAccentEnabled) {
-      unawaited(_syncCoverAccent(force: true));
-    } else {
-      _lastCoverAccentSongId = null;
+    if (!widget.themeController.isThemeTransitioning) {
+      if (widget.themeController.coverAccentEnabled) {
+        unawaited(_syncCoverAccent(force: true));
+      } else {
+        _lastCoverAccentSongId = null;
+      }
+      _syncTaskbarAccent();
+      _scheduleDesktopLyricsSync(immediate: true);
     }
-    _syncTaskbarAccent();
-    _scheduleDesktopLyricsSync(immediate: true);
     _refresh();
   }
 
@@ -2438,22 +2445,20 @@ class _MusicShellState extends State<MusicShell>
 
   @override
   Widget build(BuildContext context) {
+    final autoCompact = MediaQuery.sizeOf(context).width < 1050;
+    final compactSidebar = autoCompact || !_sidebarExpanded;
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final autoCompact = constraints.maxWidth < 1050;
-          final compactSidebar = autoCompact || !_sidebarExpanded;
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              color: AppColors.page,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [AppColors.sidebar, AppColors.page],
-              ),
-            ),
-            child: AsyncOperationOverlay(
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppColors.page,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [AppColors.sidebar, AppColors.page],
+          ),
+        ),
+        child: AsyncOperationOverlay(
               active:
                   _playlistOperationBusy && _playlistOperationIndicatorVisible,
               message: _playlistOperationMessage,
@@ -2709,8 +2714,6 @@ class _MusicShellState extends State<MusicShell>
                 ],
               ),
             ),
-          );
-        },
       ),
     );
   }

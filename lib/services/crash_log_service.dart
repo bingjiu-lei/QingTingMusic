@@ -9,8 +9,13 @@ import 'app_storage_service.dart';
 class CrashLogService {
   static const int _maxLogBytes = 512 * 1024;
   static bool _installed = false;
+  static VoidCallback? _onRecover;
 
   static File get logFile => AppStorageService.file('crash.log');
+
+  static void setRecoverCallback(VoidCallback? callback) {
+    _onRecover = callback;
+  }
 
   static void install() {
     if (_installed) return;
@@ -46,6 +51,7 @@ class CrashLogService {
       return _SafeFallbackErrorView(
         message: details.exceptionAsString(),
         logPath: logFile.path,
+        onRecover: _onRecover,
       );
     };
   }
@@ -90,10 +96,15 @@ class CrashLogService {
 }
 
 class _SafeFallbackErrorView extends StatelessWidget {
-  const _SafeFallbackErrorView({required this.message, required this.logPath});
+  const _SafeFallbackErrorView({
+    required this.message,
+    required this.logPath,
+    this.onRecover,
+  });
 
   final String message;
   final String logPath;
+  final VoidCallback? onRecover;
 
   @override
   Widget build(BuildContext context) {
@@ -136,6 +147,33 @@ class _SafeFallbackErrorView extends StatelessWidget {
                       color: Color(0xFF8A95A8),
                     ),
                   ),
+                  if (onRecover != null) ...[
+                    const SizedBox(height: 16),
+                    MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        onTap: onRecover,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF2B6CB0),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            '尝试恢复界面',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFFFFFFFF),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
