@@ -36,15 +36,57 @@ class MusicSearchController extends ChangeNotifier {
   SearchCategory category = SearchCategory.song;
   OtherSourceSubCategory otherSource = OtherSourceSubCategory.bilibili;
   bool enableMvFeature = true;
+  static const int _pageSize = 30;
   bool hasSearched = false;
   bool isLoading = false;
+  bool isLoadingMore = false;
+  String? loadMoreError;
+  DateTime? _nextLoadMoreRetryAt;
   String? errorText;
   bool requiresLogin = false;
   int _suggestionRequest = 0;
   int _searchRequest = 0;
+  // 持久化缓存始终只保存第 1 页；当前会话翻页合并结果放在独立内存 Map，避免重启后页码失真。
   final Map<String, List<Song>> _songCache = {};
+  final Map<String, List<Song>> _sessionSongResults = {};
+  final Map<String, int> _songPages = {};
+  final Map<String, bool> _songHasMore = {};
   final Map<String, List<SearchCatalogItem>> _catalogCache = {};
+  final Map<String, List<SearchCatalogItem>> _sessionCatalogResults = {};
+  final Map<String, int> _catalogPages = {};
+  final Map<String, bool> _catalogHasMore = {};
   final Map<String, Future<List<SearchCatalogItem>>> _catalogRequests = {};
+
+  bool get canLoadMore {
+    final query = keyword.trim();
+    if (!hasSearched ||
+        isLoading ||
+        isLoadingMore ||
+        errorText != null ||
+        query.isEmpty) {
+      return false;
+    }
+    if (category == SearchCategory.song ||
+        category == SearchCategory.bilibili) {
+      final cacheKey = _activeSongCacheKey(query);
+      return results.isNotEmpty && (_songHasMore[cacheKey] ?? false);
+    }
+    final key = '${category.name}:$query';
+    return catalogResults.isNotEmpty && (_catalogHasMore[key] ?? false);
+  }
+
+  String _activeSongCacheKey(String query) =>
+      category == SearchCategory.bilibili ? '${otherSource.name}:$query' : query;
+
+  bool _initialHasMoreForSongs(SearchCategory cat, List<Song> songs) {
+    if (songs.isEmpty) return false;
+    return cat == SearchCategory.bilibili
+        ? songs.isNotEmpty
+        : songs.length >= _pageSize;
+  }
+
+  bool _initialHasMoreForCatalog(List<SearchCatalogItem> items) =>
+      items.length >= _pageSize;
 
   static final _normalizePattern = RegExp(r'[\s\-·•._()（）]+');
 
@@ -131,6 +173,9 @@ class MusicSearchController extends ChangeNotifier {
     keyword = value;
     hasSearched = false;
     isLoading = false;
+    isLoadingMore = false;
+    loadMoreError = null;
+    _nextLoadMoreRetryAt = null;
     results = const [];
     catalogResults = const [];
     errorText = null;
@@ -168,6 +213,9 @@ class MusicSearchController extends ChangeNotifier {
     suggestions = const [];
     hasSearched = true;
     isLoading = true;
+    isLoadingMore = false;
+    loadMoreError = null;
+    _nextLoadMoreRetryAt = null;
     errorText = null;
     requiresLogin = false;
     notifyListeners();
@@ -198,14 +246,30 @@ class MusicSearchController extends ChangeNotifier {
                 .catchError((_) => null);
           }
         }
-        final cached = _songCache[cacheKey];
-        final songs = _usableSongCache(cached)
+        final sessionSongs = _sessionSongResults[cacheKey];
+        final cached = _usableSongCache(sessionSongs)
+            ? sessionSongs
+            : _songCache[cacheKey];
+        final usedCache = _usableSongCache(cached);
+        final songs = usedCache
             ? cached!
             : (category == SearchCategory.bilibili
                   ? (otherSource == OtherSourceSubCategory.netease
-                        ? await repository.searchNeteaseSongs(query)
-                        : await repository.searchBilibiliSongs(query))
-                  : await repository.searchSongs(query));
+                        ? await repository.searchNeteaseSongs(
+                            query,
+                            page: 1,
+                            pageSize: _pageSize,
+                          )
+                        : await repository.searchBilibiliSongs(
+                            query,
+                            page: 1,
+                            pageSize: _pageSize,
+                          ))
+                  : await repository.searchSongs(
+                      query,
+                      page: 1,
+                      pageSize: _pageSize,
+                    ));
         if (artistFuture != null) {
           await artistFuture.timeout(
             const Duration(milliseconds: 350),
@@ -215,18 +279,50 @@ class MusicSearchController extends ChangeNotifier {
         // 请求已被更新的搜索作废时不回写，避免先发后至覆盖新结果。
         if (request != _searchRequest) return;
         results = songs;
-        if (results.isNotEmpty) _songCache[cacheKey] = results;
+        if (!usedCache) {
+          _songPages[cacheKey] = 1;
+          _songHasMore[cacheKey] = _initialHasMoreForSongs(category, songs);
+          if (results.isNotEmpty) {
+            _songCache[cacheKey] = results;
+            _sessionSongResults[cacheKey] = results;
+          }
+        } else {
+          _songPages.putIfAbsent(cacheKey, () => 1);
+          _songHasMore.putIfAbsent(
+            cacheKey,
+            () => _initialHasMoreForSongs(category, songs),
+          );
+          _sessionSongResults.putIfAbsent(cacheKey, () => songs);
+        }
         unawaited(cacheService.save(_songCache, _catalogCache));
         catalogResults = const [];
       } else {
         final key = '${category.name}:$query';
-        final cached = _catalogCache[key];
-        final items = cached != null && cached.isNotEmpty
+        final sessionCatalog = _sessionCatalogResults[key];
+        final cached = (sessionCatalog != null && sessionCatalog.isNotEmpty)
+            ? sessionCatalog
+            : _catalogCache[key];
+        final usedCache = cached != null && cached.isNotEmpty;
+        final items = usedCache
             ? cached
             : await _loadCatalog(query, category);
         if (request != _searchRequest) return;
         catalogResults = items;
-        if (catalogResults.isNotEmpty) _catalogCache[key] = catalogResults;
+        if (!usedCache) {
+          _catalogPages[key] = 1;
+          _catalogHasMore[key] = _initialHasMoreForCatalog(items);
+          if (catalogResults.isNotEmpty) {
+            _catalogCache[key] = catalogResults;
+            _sessionCatalogResults[key] = catalogResults;
+          }
+        } else {
+          _catalogPages.putIfAbsent(key, () => 1);
+          _catalogHasMore.putIfAbsent(
+            key,
+            () => _initialHasMoreForCatalog(items),
+          );
+          _sessionCatalogResults.putIfAbsent(key, () => items);
+        }
         unawaited(cacheService.save(_songCache, _catalogCache));
         results = const [];
       }
@@ -259,34 +355,167 @@ class MusicSearchController extends ChangeNotifier {
     }
   }
 
+  Future<void> loadMore({bool manual = false}) async {
+    if (!canLoadMore) return;
+    if (!manual &&
+        _nextLoadMoreRetryAt != null &&
+        DateTime.now().isBefore(_nextLoadMoreRetryAt!)) {
+      return;
+    }
+    final query = keyword.trim();
+    final activeCategory = category;
+    final activeOtherSource = otherSource;
+    final request = _searchRequest;
+    loadMoreError = null;
+    _nextLoadMoreRetryAt = null;
+    isLoadingMore = true;
+    notifyListeners();
+    try {
+      if (activeCategory == SearchCategory.song ||
+          activeCategory == SearchCategory.bilibili) {
+        final cacheKey = activeCategory == SearchCategory.bilibili
+            ? '${activeOtherSource.name}:$query'
+            : query;
+        final nextPage = (_songPages[cacheKey] ?? 1) + 1;
+        final more = activeCategory == SearchCategory.bilibili
+            ? (activeOtherSource == OtherSourceSubCategory.netease
+                  ? await repository.searchNeteaseSongs(
+                      query,
+                      page: nextPage,
+                      pageSize: _pageSize,
+                    )
+                  : await repository.searchBilibiliSongs(
+                      query,
+                      page: nextPage,
+                      pageSize: _pageSize,
+                    ))
+            : await repository.searchSongs(
+                query,
+                page: nextPage,
+                pageSize: _pageSize,
+              );
+        if (request != _searchRequest ||
+            keyword.trim() != query ||
+            category != activeCategory ||
+            otherSource != activeOtherSource) {
+          return;
+        }
+        final merged = <Song>[...results];
+        final seen = <String>{
+          for (final song in results)
+            song.hash?.isNotEmpty == true ? song.hash! : song.id,
+        };
+        var added = 0;
+        for (final song in more) {
+          final key = song.hash?.isNotEmpty == true ? song.hash! : song.id;
+          if (key.isEmpty || !seen.add(key)) continue;
+          merged.add(song);
+          added++;
+        }
+        final hasMore = activeCategory == SearchCategory.bilibili
+            ? more.isNotEmpty && added > 0
+            : more.length >= _pageSize && added > 0;
+        _songPages[cacheKey] = nextPage;
+        _songHasMore[cacheKey] = hasMore;
+        results = merged;
+        if (added > 0) {
+          _sessionSongResults[cacheKey] = merged;
+        }
+      } else {
+        final key = '${activeCategory.name}:$query';
+        final nextPage = (_catalogPages[key] ?? 1) + 1;
+        final more = await repository.searchCatalog(
+          query,
+          activeCategory,
+          page: nextPage,
+          pageSize: _pageSize,
+        );
+        if (request != _searchRequest ||
+            keyword.trim() != query ||
+            category != activeCategory) {
+          return;
+        }
+        final merged = <SearchCatalogItem>[...catalogResults];
+        final seen = <String>{
+          for (final item in catalogResults)
+            item.id.isNotEmpty ? item.id : item.title,
+        };
+        var added = 0;
+        for (final item in more) {
+          final itemKey = item.id.isNotEmpty ? item.id : item.title;
+          if (itemKey.isEmpty || !seen.add(itemKey)) continue;
+          merged.add(item);
+          added++;
+        }
+        _catalogPages[key] = nextPage;
+        _catalogHasMore[key] = more.length >= _pageSize && added > 0;
+        catalogResults = merged;
+        if (added > 0) {
+          _sessionCatalogResults[key] = merged;
+        }
+      }
+    } catch (_) {
+      if (request != _searchRequest ||
+          keyword.trim() != query ||
+          category != activeCategory ||
+          otherSource != activeOtherSource) {
+        return;
+      }
+      // 瞬时网络异常保留 hasMore，支持手动或冷却后重试。
+      loadMoreError = '加载更多失败，点击重试';
+      _nextLoadMoreRetryAt = DateTime.now().add(const Duration(seconds: 3));
+    } finally {
+      if (request == _searchRequest) {
+        isLoadingMore = false;
+        notifyListeners();
+      }
+    }
+  }
+
   Future<void> selectCategory(SearchCategory value) async {
     if (category == value) return;
     category = value;
+    isLoadingMore = false;
+    loadMoreError = null;
+    _nextLoadMoreRetryAt = null;
     if (hasSearched && keyword.trim().isNotEmpty) {
       final query = keyword.trim();
       if (value == SearchCategory.song || value == SearchCategory.bilibili) {
         final cacheKey = value == SearchCategory.bilibili
             ? '${otherSource.name}:$query'
             : query;
-        if (_songCache.containsKey(cacheKey)) {
-          final cached = _songCache[cacheKey]!;
-          if (_usableSongCache(cached)) {
-            results = cached;
-            catalogResults = const [];
-            notifyListeners();
-            return;
-          }
-        }
-      }
-      final key = '${value.name}:$query';
-      if (_catalogCache.containsKey(key)) {
-        final cached = _catalogCache[key]!;
-        if (cached.isNotEmpty) {
-          catalogResults = cached;
-          results = const [];
+        final cached = _usableSongCache(_sessionSongResults[cacheKey])
+            ? _sessionSongResults[cacheKey]
+            : _songCache[cacheKey];
+        if (_usableSongCache(cached)) {
+          _songPages.putIfAbsent(cacheKey, () => 1);
+          _songHasMore.putIfAbsent(
+            cacheKey,
+            () => _initialHasMoreForSongs(value, cached!),
+          );
+          _sessionSongResults.putIfAbsent(cacheKey, () => cached!);
+          results = cached!;
+          catalogResults = const [];
           notifyListeners();
           return;
         }
+      }
+      final key = '${value.name}:$query';
+      final cached =
+          (_sessionCatalogResults[key]?.isNotEmpty == true)
+              ? _sessionCatalogResults[key]
+              : _catalogCache[key];
+      if (cached != null && cached.isNotEmpty) {
+        _catalogPages.putIfAbsent(key, () => 1);
+        _catalogHasMore.putIfAbsent(
+          key,
+          () => _initialHasMoreForCatalog(cached),
+        );
+        _sessionCatalogResults.putIfAbsent(key, () => cached);
+        catalogResults = cached;
+        results = const [];
+        notifyListeners();
+        return;
       }
       await search();
     } else {
@@ -298,12 +527,23 @@ class MusicSearchController extends ChangeNotifier {
   void selectOtherSource(OtherSourceSubCategory source) {
     if (otherSource == source) return;
     otherSource = source;
+    isLoadingMore = false;
+    loadMoreError = null;
+    _nextLoadMoreRetryAt = null;
     if (category == SearchCategory.bilibili) {
       final query = keyword.trim();
       if (hasSearched && query.isNotEmpty) {
         final cacheKey = '${otherSource.name}:$query';
-        final cached = _songCache[cacheKey];
+        final cached = _usableSongCache(_sessionSongResults[cacheKey])
+            ? _sessionSongResults[cacheKey]
+            : _songCache[cacheKey];
         if (_usableSongCache(cached)) {
+          _songPages.putIfAbsent(cacheKey, () => 1);
+          _songHasMore.putIfAbsent(
+            cacheKey,
+            () => _initialHasMoreForSongs(SearchCategory.bilibili, cached!),
+          );
+          _sessionSongResults.putIfAbsent(cacheKey, () => cached!);
           results = cached!;
           catalogResults = const [];
           notifyListeners();
@@ -326,7 +566,10 @@ class MusicSearchController extends ChangeNotifier {
       final key = '${value.name}:$query';
       if (_catalogCache.containsKey(key)) continue;
       try {
-        _catalogCache[key] = await _loadCatalog(query, value);
+        final items = await _loadCatalog(query, value);
+        _catalogCache[key] = items;
+        _catalogPages[key] = 1;
+        _catalogHasMore[key] = _initialHasMoreForCatalog(items);
         unawaited(cacheService.save(_songCache, _catalogCache));
         if (keyword.trim() == query && hasSearched) {
           if (category == value) {
@@ -349,7 +592,12 @@ class MusicSearchController extends ChangeNotifier {
     final key = '${value.name}:$query';
     return _catalogRequests.putIfAbsent(key, () async {
       try {
-        return await repository.searchCatalog(query, value);
+        return await repository.searchCatalog(
+          query,
+          value,
+          page: 1,
+          pageSize: _pageSize,
+        );
       } finally {
         _catalogRequests.remove(key);
       }
@@ -371,8 +619,17 @@ class MusicSearchController extends ChangeNotifier {
 
   void invalidateCachedResults() {
     _songCache.clear();
+    _sessionSongResults.clear();
+    _songPages.clear();
+    _songHasMore.clear();
     _catalogCache.clear();
+    _sessionCatalogResults.clear();
+    _catalogPages.clear();
+    _catalogHasMore.clear();
     _catalogRequests.clear();
+    isLoadingMore = false;
+    loadMoreError = null;
+    _nextLoadMoreRetryAt = null;
     if (hasSearched) {
       results = const [];
       catalogResults = const [];
@@ -389,10 +646,19 @@ class MusicSearchController extends ChangeNotifier {
     catalogResults = const [];
     hasSearched = false;
     isLoading = false;
+    isLoadingMore = false;
+    loadMoreError = null;
+    _nextLoadMoreRetryAt = null;
     errorText = null;
     requiresLogin = false;
     _songCache.clear();
+    _sessionSongResults.clear();
+    _songPages.clear();
+    _songHasMore.clear();
     _catalogCache.clear();
+    _sessionCatalogResults.clear();
+    _catalogPages.clear();
+    _catalogHasMore.clear();
     _catalogRequests.clear();
     notifyListeners();
   }

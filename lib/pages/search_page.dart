@@ -584,6 +584,20 @@ class _SearchResultsState extends State<_SearchResults> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_handleScroll);
+  }
+
+  void _handleScroll() {
+    final controller = widget.controller;
+    if (!controller.canLoadMore || !_scrollController.hasClients) return;
+    if (_scrollController.position.extentAfter < 600) {
+      unawaited(controller.loadMore());
+    }
+  }
+
+  @override
   void didUpdateWidget(_SearchResults oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!widget.enableMvFeature &&
@@ -598,7 +612,9 @@ class _SearchResultsState extends State<_SearchResults> {
 
   @override
   void dispose() {
-    _scrollController.dispose();
+    _scrollController
+      ..removeListener(_handleScroll)
+      ..dispose();
     super.dispose();
   }
 
@@ -808,6 +824,8 @@ class _SearchResultsState extends State<_SearchResults> {
       }
       final matchedArtist = controller.matchedArtist;
       final hasMatchedArtist = matchedArtist != null;
+      final hasLoadMoreFooter =
+          controller.isLoadingMore || controller.loadMoreError != null;
       return SmoothMouseScroll(
         controller: _scrollController,
         child: ListView.separated(
@@ -818,9 +836,16 @@ class _SearchResultsState extends State<_SearchResults> {
           physics: const ClampingScrollPhysics(),
           padding: EdgeInsets.only(top: hasMatchedArtist ? 14 : 6, bottom: 20),
           scrollCacheExtent: const ScrollCacheExtent.pixels(900),
-          itemCount: songs.length + (hasMatchedArtist ? 1 : 0),
+          itemCount:
+              songs.length +
+              (hasMatchedArtist ? 1 : 0) +
+              (hasLoadMoreFooter ? 1 : 0),
           separatorBuilder: (_, index) {
             if (hasMatchedArtist && index == 0) {
+              return const SizedBox.shrink();
+            }
+            if (hasLoadMoreFooter &&
+                index >= songs.length + (hasMatchedArtist ? 1 : 0) - 1) {
               return const SizedBox.shrink();
             }
             return Divider(
@@ -840,6 +865,31 @@ class _SearchResultsState extends State<_SearchResults> {
               );
             }
             final songIndex = hasMatchedArtist ? index - 1 : index;
+            if (songIndex >= songs.length) {
+              if (controller.isLoadingMore) {
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 14),
+                  child: Center(
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                );
+              }
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Center(
+                  child: TextButton(
+                    onPressed: () => unawaited(
+                      controller.loadMore(manual: true),
+                    ),
+                    child: Text(controller.loadMoreError!),
+                  ),
+                ),
+              );
+            }
             final song = songs[songIndex];
             return SongRow(
               key: ValueKey(song.id),
@@ -873,6 +923,11 @@ class _SearchResultsState extends State<_SearchResults> {
       items: controller.catalogResults,
       emptyText: '没有找到相关${controller.category.label}',
       onSelected: widget.onOpenCatalog,
+      canLoadMore: controller.canLoadMore,
+      loadingMore: controller.isLoadingMore,
+      loadMoreError: controller.loadMoreError,
+      onLoadMore: () => unawaited(controller.loadMore()),
+      onRetryLoadMore: () => unawaited(controller.loadMore(manual: true)),
       storageKey: PageStorageKey(
         'search-${controller.category.name}-${controller.keyword.trim().toLowerCase()}',
       ),

@@ -76,8 +76,11 @@ class DemoMusicRepository implements MusicRepository {
   Future<List<RankChartItem>> getFeaturedRanks() async => getAllRanks();
 
   @override
-  Future<List<Song>> getRankSongs(int rankId, {int pageSize = 50}) async =>
-      songs;
+  Future<List<Song>> getRankSongs(
+    int rankId, {
+    int page = 1,
+    int pageSize = 50,
+  }) async => page == 1 ? songs : const [];
   static const songs = [
     Song(
       id: 'zhao-lei-shao-nian-jin-shi',
@@ -136,7 +139,12 @@ class DemoMusicRepository implements MusicRepository {
   }
 
   @override
-  Future<List<Song>> searchSongs(String keyword) async {
+  Future<List<Song>> searchSongs(
+    String keyword, {
+    int page = 1,
+    int pageSize = 30,
+  }) async {
+    if (page > 1) return const [];
     final query = keyword.trim().toLowerCase();
     if (query.isEmpty) return const [];
 
@@ -148,23 +156,38 @@ class DemoMusicRepository implements MusicRepository {
   }
 
   @override
-  Future<List<Song>> searchBilibiliSongs(String keyword) async =>
-      searchSongs(keyword);
+  Future<List<Song>> searchBilibiliSongs(
+    String keyword, {
+    int page = 1,
+    int pageSize = 30,
+  }) async => searchSongs(keyword, page: page, pageSize: pageSize);
 
   @override
-  Future<List<Song>> searchNeteaseSongs(String keyword) async =>
-      searchSongs(keyword);
+  Future<List<Song>> searchNeteaseSongs(
+    String keyword, {
+    int page = 1,
+    int pageSize = 30,
+  }) async => searchSongs(keyword, page: page, pageSize: pageSize);
 
   @override
   Future<List<SearchCatalogItem>> searchCatalog(
     String keyword,
-    SearchCategory category,
-  ) async {
+    SearchCategory category, {
+    int page = 1,
+    int pageSize = 30,
+  }) async {
     return const [];
   }
 
   @override
   Future<List<Song>> getCatalogSongs(SearchCatalogItem item) async => songs;
+
+  @override
+  Future<List<Song>> getCatalogSongsPage(
+    SearchCatalogItem item, {
+    int page = 1,
+    int pageSize = 100,
+  }) async => page == 1 ? songs : const [];
 
   @override
   Future<List<SearchCatalogItem>> getArtistAlbums(

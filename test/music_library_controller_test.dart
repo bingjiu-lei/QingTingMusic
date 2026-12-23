@@ -766,8 +766,11 @@ class _FakeMusicRepository implements MusicRepository {
   Future<List<RankChartItem>> getFeaturedRanks() async => const [];
 
   @override
-  Future<List<Song>> getRankSongs(int rankId, {int pageSize = 50}) async =>
-      const [];
+  Future<List<Song>> getRankSongs(
+    int rankId, {
+    int page = 1,
+    int pageSize = 50,
+  }) async => const [];
   _FakeMusicRepository({
     this.playlists = const [],
     List<Song> favoriteSongs = const [],
@@ -865,6 +868,13 @@ class _FakeMusicRepository implements MusicRepository {
 
   @override
   Future<List<Song>> getCatalogSongs(SearchCatalogItem item) async => const [];
+
+  @override
+  Future<List<Song>> getCatalogSongsPage(
+    SearchCatalogItem item, {
+    int page = 1,
+    int pageSize = 100,
+  }) async => const [];
 
   @override
   Future<List<Song>> getArtistMvs(
@@ -968,17 +978,31 @@ class _FakeMusicRepository implements MusicRepository {
   @override
   Future<List<SearchCatalogItem>> searchCatalog(
     String keyword,
-    SearchCategory category,
-  ) async => const [];
+    SearchCategory category, {
+    int page = 1,
+    int pageSize = 30,
+  }) async => const [];
 
   @override
-  Future<List<Song>> searchSongs(String keyword) async => const [];
+  Future<List<Song>> searchSongs(
+    String keyword, {
+    int page = 1,
+    int pageSize = 30,
+  }) async => const [];
 
   @override
-  Future<List<Song>> searchBilibiliSongs(String keyword) async => const [];
+  Future<List<Song>> searchBilibiliSongs(
+    String keyword, {
+    int page = 1,
+    int pageSize = 30,
+  }) async => const [];
 
   @override
-  Future<List<Song>> searchNeteaseSongs(String keyword) async => const [];
+  Future<List<Song>> searchNeteaseSongs(
+    String keyword, {
+    int page = 1,
+    int pageSize = 30,
+  }) async => const [];
 
   @override
   Future<List<String>> searchSuggestions(String keyword) async => const [];

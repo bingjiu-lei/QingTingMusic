@@ -508,7 +508,11 @@ class KugouApiClient {
     return values;
   }
 
-  Future<List<Song>> searchSongs(String keyword) async {
+  Future<List<Song>> searchSongs(
+    String keyword, {
+    int page = 1,
+    int pageSize = 30,
+  }) async {
     if (!await _usesOfficialApi() && !session.isLoggedIn) {
       throw const AuthenticationRequiredException();
     }
@@ -519,8 +523,8 @@ class KugouApiClient {
       queryParameters: {
         'keywords': keyword,
         'type': 'song',
-        'page': 1,
-        'pagesize': 30,
+        'page': page,
+        'pagesize': pageSize,
       },
     );
     final body = _map(response.data);
@@ -543,8 +547,10 @@ class KugouApiClient {
 
   Future<List<SearchCatalogItem>> searchCatalog(
     String keyword,
-    SearchCategory category,
-  ) async {
+    SearchCategory category, {
+    int page = 1,
+    int pageSize = 30,
+  }) async {
     if (!await _usesOfficialApi() && !session.isLoggedIn) {
       throw const AuthenticationRequiredException();
     }
@@ -563,8 +569,8 @@ class KugouApiClient {
       queryParameters: {
         'keywords': keyword,
         'type': type,
-        'page': 1,
-        'pagesize': 30,
+        'page': page,
+        'pagesize': pageSize,
         'timestamp': DateTime.now().millisecondsSinceEpoch,
       },
       bypassCache: true,
@@ -669,10 +675,18 @@ class KugouApiClient {
 
   Future<List<RankChartItem>> getFeaturedRanks() => getAllRanks();
 
-  Future<List<Song>> getRankSongs(int rankId, {int pageSize = 50}) async {
+  Future<List<Song>> getRankSongs(
+    int rankId, {
+    int page = 1,
+    int pageSize = 50,
+  }) async {
     final response = await _get(
       '/rank/audio',
-      queryParameters: {'rankid': rankId, 'pagesize': pageSize},
+      queryParameters: {
+        'rankid': rankId,
+        'page': page,
+        'pagesize': pageSize,
+      },
     );
     final body = _map(response.data);
     final data = _map(body['data']);
@@ -689,12 +703,16 @@ class KugouApiClient {
     return songs;
   }
 
-  Future<List<Song>> getCatalogSongs(SearchCatalogItem item) async {
+  Future<List<Song>> getCatalogSongsPage(
+    SearchCatalogItem item, {
+    int page = 1,
+    int pageSize = 100,
+  }) async {
     if (item.category == SearchCategory.mv) {
-      return [item.toSong()];
+      return page == 1 ? [item.toSong()] : const [];
     }
     if (item.category == SearchCategory.album) {
-      return _getAlbumSongs(item.id);
+      return page == 1 ? _getAlbumSongs(item.id) : const [];
     }
     final path = switch (item.category) {
       SearchCategory.artist => '/artist/audios',
@@ -711,11 +729,37 @@ class KugouApiClient {
       queryParameters: {
         'id': item.id,
         'listid': item.listId ?? item.id,
-        'page': 1,
-        'pagesize': 100,
+        'page': page,
+        'pagesize': pageSize,
       },
     );
     return _parseSongCollection(response.data);
+  }
+
+  Future<List<Song>> getCatalogSongs(SearchCatalogItem item) async {
+    if (item.category == SearchCategory.playlist) {
+      const pageSize = 100;
+      final songs = <Song>[];
+      final seen = <String>{};
+      for (var page = 1; page <= 30; page++) {
+        final batch = await getCatalogSongsPage(
+          item,
+          page: page,
+          pageSize: pageSize,
+        );
+        if (batch.isEmpty) break;
+        var added = 0;
+        for (final song in batch) {
+          final key = song.hash?.isNotEmpty == true ? song.hash! : song.id;
+          if (key.isEmpty || !seen.add(key)) continue;
+          songs.add(song);
+          added++;
+        }
+        if (batch.length < pageSize || added == 0) break;
+      }
+      return songs;
+    }
+    return getCatalogSongsPage(item, page: 1, pageSize: 100);
   }
 
   Future<List<Song>> getDailyRecommendations() async {

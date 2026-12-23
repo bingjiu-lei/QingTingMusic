@@ -33,8 +33,11 @@ class KugouMusicRepository implements MusicRepository {
       apiClient.getFeaturedRanks();
 
   @override
-  Future<List<Song>> getRankSongs(int rankId, {int pageSize = 50}) =>
-      apiClient.getRankSongs(rankId, pageSize: pageSize);
+  Future<List<Song>> getRankSongs(
+    int rankId, {
+    int page = 1,
+    int pageSize = 50,
+  }) => apiClient.getRankSongs(rankId, page: page, pageSize: pageSize);
 
   @override
   Future<List<Song>> getHotSongs() async => const [];
@@ -74,31 +77,59 @@ class KugouMusicRepository implements MusicRepository {
   }
 
   @override
-  Future<List<Song>> searchSongs(String keyword) {
-    return apiClient.searchSongs(keyword);
+  Future<List<Song>> searchSongs(
+    String keyword, {
+    int page = 1,
+    int pageSize = 30,
+  }) {
+    return apiClient.searchSongs(keyword, page: page, pageSize: pageSize);
   }
 
   @override
-  Future<List<Song>> searchBilibiliSongs(String keyword) {
-    return bilibiliService.search(keyword);
+  Future<List<Song>> searchBilibiliSongs(
+    String keyword, {
+    int page = 1,
+    int pageSize = 30,
+  }) {
+    return bilibiliService.search(keyword, page: page, pageSize: pageSize);
   }
 
   @override
-  Future<List<Song>> searchNeteaseSongs(String keyword) {
-    return neteaseService.search(keyword);
+  Future<List<Song>> searchNeteaseSongs(
+    String keyword, {
+    int page = 1,
+    int pageSize = 30,
+  }) {
+    return neteaseService.search(keyword, page: page, pageSize: pageSize);
   }
 
   @override
   Future<List<SearchCatalogItem>> searchCatalog(
     String keyword,
-    SearchCategory category,
-  ) {
-    return apiClient.searchCatalog(keyword, category);
+    SearchCategory category, {
+    int page = 1,
+    int pageSize = 30,
+  }) {
+    return apiClient.searchCatalog(
+      keyword,
+      category,
+      page: page,
+      pageSize: pageSize,
+    );
   }
 
   @override
   Future<List<Song>> getCatalogSongs(SearchCatalogItem item) {
     return apiClient.getCatalogSongs(item);
+  }
+
+  @override
+  Future<List<Song>> getCatalogSongsPage(
+    SearchCatalogItem item, {
+    int page = 1,
+    int pageSize = 100,
+  }) {
+    return apiClient.getCatalogSongsPage(item, page: page, pageSize: pageSize);
   }
 
   @override

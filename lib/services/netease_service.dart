@@ -53,7 +53,7 @@ class NeteaseService {
         queryParameters: {
           's': trimmed,
           'type': 1, // 单曲
-          'offset': (page - 1) * pageSize,
+          'offset': (page - 1) * 50,
           'total': true,
           'limit': 50, // 多拉取以便过滤 VIP 后仍有充裕的免费可播歌曲
         },

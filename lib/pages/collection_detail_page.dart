@@ -30,6 +30,9 @@ class CollectionDetailPage extends StatefulWidget {
     this.artistMvsLoadingMore = false,
     this.artistMvsCanLoadMore = false,
     this.onLoadMoreArtistMvs,
+    this.songsLoadingMore = false,
+    this.songsCanLoadMore = false,
+    this.onLoadMoreSongs,
     required this.onBack,
     this.onOpenHeaderArtist,
     required this.onPlay,
@@ -75,6 +78,9 @@ class CollectionDetailPage extends StatefulWidget {
   final bool artistMvsLoadingMore;
   final bool artistMvsCanLoadMore;
   final VoidCallback? onLoadMoreArtistMvs;
+  final bool songsLoadingMore;
+  final bool songsCanLoadMore;
+  final VoidCallback? onLoadMoreSongs;
   final VoidCallback onBack;
   final VoidCallback? onOpenHeaderArtist;
   final SongPlayRequest onPlay;
@@ -535,6 +541,9 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
             : widget.onOpenAlbum,
         showAlbum: widget.kind != CollectionDetailKind.album,
         emptyText: '暂无歌曲',
+        canLoadMore: widget.songsCanLoadMore,
+        loadingMore: widget.songsLoadingMore,
+        onLoadMore: widget.onLoadMoreSongs,
       );
     }
     if (widget.kind == CollectionDetailKind.artist && tab == 'MV') {

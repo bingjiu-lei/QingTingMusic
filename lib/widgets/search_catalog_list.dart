@@ -4,46 +4,128 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import '../models/search_catalog_item.dart';
 import '../theme/app_theme.dart';
 
-class SearchCatalogList extends StatelessWidget {
+class SearchCatalogList extends StatefulWidget {
   const SearchCatalogList({
     super.key,
     required this.items,
     required this.emptyText,
     required this.onSelected,
     this.storageKey,
+    this.canLoadMore = false,
+    this.loadingMore = false,
+    this.loadMoreError,
+    this.onLoadMore,
+    this.onRetryLoadMore,
   });
 
   final List<SearchCatalogItem> items;
   final String emptyText;
   final ValueChanged<SearchCatalogItem> onSelected;
   final PageStorageKey<String>? storageKey;
+  final bool canLoadMore;
+  final bool loadingMore;
+  final String? loadMoreError;
+  final VoidCallback? onLoadMore;
+  final VoidCallback? onRetryLoadMore;
+
+  @override
+  State<SearchCatalogList> createState() => _SearchCatalogListState();
+}
+
+class _SearchCatalogListState extends State<SearchCatalogList> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_handleScroll);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _handleScroll());
+  }
+
+  @override
+  void didUpdateWidget(covariant SearchCatalogList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.canLoadMore && widget.items.length != oldWidget.items.length) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _handleScroll());
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController
+      ..removeListener(_handleScroll)
+      ..dispose();
+    super.dispose();
+  }
+
+  void _handleScroll() {
+    if (!widget.canLoadMore ||
+        widget.loadingMore ||
+        !_scrollController.hasClients) {
+      return;
+    }
+    if (_scrollController.position.extentAfter < 600) {
+      widget.onLoadMore?.call();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (items.isEmpty) {
+    if (widget.items.isEmpty) {
       return Center(
         child: Text(
-          emptyText,
+          widget.emptyText,
           style: TextStyle(color: AppColors.faint, fontSize: 13),
         ),
       );
     }
 
+    final showFooter = widget.loadingMore || widget.loadMoreError != null;
     return ListView.separated(
-      key: storageKey,
+      key: widget.storageKey,
+      controller: _scrollController,
       clipBehavior: Clip.hardEdge,
       padding: const EdgeInsets.fromLTRB(6, 4, 6, 12),
       scrollCacheExtent: const ScrollCacheExtent.pixels(720),
-      itemCount: items.length,
-      separatorBuilder: (_, _) => Divider(
-        height: 1,
-        thickness: 0.5,
-        color: AppColors.divider.withValues(
-          alpha: AppColors.isDark ? 0.72 : 0.8,
-        ),
-      ),
+      itemCount: widget.items.length + (showFooter ? 1 : 0),
+      separatorBuilder: (_, index) {
+        if (index >= widget.items.length - 1) return const SizedBox.shrink();
+        return Divider(
+          height: 1,
+          thickness: 0.5,
+          color: AppColors.divider.withValues(
+            alpha: AppColors.isDark ? 0.72 : 0.8,
+          ),
+        );
+      },
       itemBuilder: (context, index) {
-        return _CatalogTile(item: items[index], onSelected: onSelected);
+        if (index >= widget.items.length) {
+          if (widget.loadingMore) {
+            return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 14),
+              child: Center(
+                child: SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            );
+          }
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Center(
+              child: TextButton(
+                onPressed: widget.onRetryLoadMore,
+                child: Text(widget.loadMoreError!),
+              ),
+            ),
+          );
+        }
+        return _CatalogTile(
+          item: widget.items[index],
+          onSelected: widget.onSelected,
+        );
       },
     );
   }

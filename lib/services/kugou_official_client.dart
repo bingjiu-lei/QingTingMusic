@@ -383,11 +383,32 @@ MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDIAG7QOELSYoIJvTFJhMpe1s/gbjDJX51HBNnEl5HX
         cookie,
         baseUrl: 'https://expendablekmrcdn.kugou.com',
       ),
-      '/artist/audios' => _public('/api/v3/singer/song', {
-        'singerid': params['id'] ?? '',
-        'page': params['page'] ?? 1,
-        'pagesize': params['pagesize'] ?? 100,
-      }),
+      '/artist/audios' => _android(
+        '/kmr/v1/audio_group/author',
+        {},
+        cookie,
+        baseUrl: 'https://openapi.kugou.com',
+        method: 'POST',
+        data: () {
+          final clienttime = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+          final mid = cookie['KUGOU_API_MID']?.isNotEmpty == true
+              ? cookie['KUGOU_API_MID']!
+              : (session.mid.isNotEmpty ? session.mid : randomMid());
+          return {
+            'appid': liteAppid,
+            'clientver': liteClientver,
+            'mid': mid,
+            'clienttime': clienttime,
+            'key': _signParamsKey(clienttime.toString()),
+            'author_id': params['id']?.toString() ?? '',
+            'pagesize': _toInt(params['pagesize'], fallback: 100),
+            'page': _toInt(params['page'], fallback: 1),
+            'sort': params['sort'] == 'new' ? 2 : 1,
+            'area_code': 'all',
+          };
+        }(),
+        headers: {'x-router': 'openapi.kugou.com', 'kg-tid': '220'},
+      ),
       '/artist/lists' => _android('/ocean/v6/singer/list', {
         'musician': params['musician'] ?? 0,
         'sextype': params['sextype'] ?? 0,

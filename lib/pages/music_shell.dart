@@ -142,6 +142,12 @@ class _MusicShellState extends State<MusicShell>
   bool _bilibiliSourceEnabled = false;
   bool _preferCloudSource = false;
   bool _windowReadyToTrackState = false;
+  static const int _artistSongsPageSize = 100;
+  static const int _rankSongsPageSize = 50;
+  bool detailSongsLoadingMore = false;
+  bool detailSongsHasMore = false;
+  int detailSongsPage = 1;
+  DateTime? _detailSongsRetryAfter;
   bool detailRelatedLoadingMore = false;
   bool detailRelatedHasMore = false;
   int detailRelatedPage = 1;
@@ -923,6 +929,10 @@ class _MusicShellState extends State<MusicShell>
         detailHeaderArtistName = null;
         detailImageUrl = null;
         detailSongs = [];
+        detailSongsLoadingMore = false;
+        detailSongsHasMore = false;
+        detailSongsPage = 1;
+        _detailSongsRetryAfter = null;
         detailRelatedItems = [];
         detailSimilarArtists = [];
         detailRelatedLoadingMore = false;
@@ -1040,6 +1050,10 @@ class _MusicShellState extends State<MusicShell>
           .map((song) => song.coverUrl?.trim() ?? '')
           .firstWhere((url) => url.isNotEmpty, orElse: () => '');
       detailSongs = songs;
+      detailSongsLoadingMore = false;
+      detailSongsHasMore = false;
+      detailSongsPage = 1;
+      _detailSongsRetryAfter = null;
       detailRelatedItems = const [];
       detailSimilarArtists = const [];
       detailRelatedLoadingMore = false;
@@ -1079,6 +1093,10 @@ class _MusicShellState extends State<MusicShell>
       detailHeaderArtistName = null;
       detailImageUrl = rank.coverUrl;
       detailSongs = seededSongs;
+      detailSongsLoadingMore = false;
+      detailSongsHasMore = false;
+      detailSongsPage = 1;
+      _detailSongsRetryAfter = null;
       detailRelatedItems = const [];
       detailSimilarArtists = const [];
       detailRelatedLoadingMore = false;
@@ -1094,11 +1112,18 @@ class _MusicShellState extends State<MusicShell>
       detailSelectedTab = 0;
     });
     try {
-      final songs = await repository.getRankSongs(rank.rankId);
-      if (detailIdentity != identity) return;
+      final songs = await repository.getRankSongs(
+        rank.rankId,
+        page: 1,
+        pageSize: _rankSongsPageSize,
+      );
+      if (!mounted || detailIdentity != identity) return;
       _rankDetailCache[rank.rankId] = songs;
       setState(() {
         detailSongs = songs.map(libraryController.withFavoriteState).toList();
+        detailSongsPage = 1;
+        detailSongsHasMore = songs.length >= _rankSongsPageSize;
+        detailSongsLoadingMore = false;
         if ((detailImageUrl == null || detailImageUrl!.isEmpty) &&
             songs.isNotEmpty) {
           detailImageUrl = songs
@@ -1108,7 +1133,7 @@ class _MusicShellState extends State<MusicShell>
         detailLoading = false;
       });
     } catch (_) {
-      if (detailIdentity != identity) return;
+      if (!mounted || detailIdentity != identity) return;
       setState(() => detailLoading = false);
     }
   }
@@ -1134,6 +1159,10 @@ class _MusicShellState extends State<MusicShell>
       detailHeaderArtistName = null;
       detailImageUrl = rank.coverUrl;
       detailSongs = seededSongs;
+      detailSongsLoadingMore = false;
+      detailSongsHasMore = false;
+      detailSongsPage = 1;
+      _detailSongsRetryAfter = null;
       detailRelatedItems = const [];
       detailSimilarArtists = const [];
       detailRelatedLoadingMore = false;
@@ -1149,11 +1178,18 @@ class _MusicShellState extends State<MusicShell>
       detailSelectedTab = 0;
     });
     try {
-      final songs = await repository.getRankSongs(rank.rankId);
-      if (detailIdentity != identity) return;
+      final songs = await repository.getRankSongs(
+        rank.rankId,
+        page: 1,
+        pageSize: _rankSongsPageSize,
+      );
+      if (!mounted || detailIdentity != identity) return;
       _rankDetailCache[rank.rankId] = songs;
       setState(() {
         detailSongs = songs.map(libraryController.withFavoriteState).toList();
+        detailSongsPage = 1;
+        detailSongsHasMore = songs.length >= _rankSongsPageSize;
+        detailSongsLoadingMore = false;
         if ((detailImageUrl == null || detailImageUrl!.isEmpty) &&
             songs.isNotEmpty) {
           detailImageUrl = songs
@@ -1163,7 +1199,7 @@ class _MusicShellState extends State<MusicShell>
         detailLoading = false;
       });
     } catch (_) {
-      if (detailIdentity != identity) return;
+      if (!mounted || detailIdentity != identity) return;
       setState(() => detailLoading = false);
     }
   }
@@ -1314,6 +1350,10 @@ class _MusicShellState extends State<MusicShell>
       detailImageUrl = cached?.imageUrl ?? item.imageUrl;
       detailSongs =
           cached?.songs.map(libraryController.withFavoriteState).toList() ?? [];
+      detailSongsLoadingMore = false;
+      detailSongsHasMore = cached?.songsHasMore ?? false;
+      detailSongsPage = cached?.songsPage ?? 1;
+      _detailSongsRetryAfter = null;
       detailArtistMvs =
           cached?.artistMvs.map(libraryController.withFavoriteState).toList() ??
           [];
@@ -1370,6 +1410,9 @@ class _MusicShellState extends State<MusicShell>
                   as List<Song>)
               .map(libraryController.withFavoriteState)
               .toList();
+      final songsHasMore =
+          item.category == SearchCategory.artist &&
+          songs.length >= _artistSongsPageSize;
       final relatedHasMore =
           item.category == SearchCategory.artist && relatedItems.isNotEmpty;
       final artistMvsHasMore =
@@ -1378,6 +1421,8 @@ class _MusicShellState extends State<MusicShell>
         item: item,
         imageUrl: item.imageUrl,
         songs: songs,
+        songsPage: 1,
+        songsHasMore: songsHasMore,
         artistMvs: artistMvs,
         relatedItems: relatedItems,
         similarArtists: similarArtists,
@@ -1388,6 +1433,9 @@ class _MusicShellState extends State<MusicShell>
         detailCatalogItem = item;
         detailImageUrl = item.imageUrl;
         detailSongs = songs;
+        detailSongsPage = 1;
+        detailSongsHasMore = songsHasMore;
+        detailSongsLoadingMore = false;
         if (item.category == SearchCategory.artist) {
           detailRelatedItems = relatedItems;
           detailSimilarArtists = similarArtists;
@@ -1414,15 +1462,18 @@ class _MusicShellState extends State<MusicShell>
         final artistHeaderImage = await _resolveArtistHeaderImage(item, songs);
         if (!mounted) return;
         final resolvedImage = artistHeaderImage ?? item.imageUrl;
+        final existingCache = _catalogDetailCache[identity];
         _catalogDetailCache[identity] = _CachedCatalogDetail(
           item: item,
           imageUrl: resolvedImage,
-          songs: songs,
-          artistMvs: artistMvs,
-          relatedItems: relatedItems,
-          similarArtists: similarArtists,
-          relatedHasMore: relatedHasMore,
-          artistMvsHasMore: artistMvsHasMore,
+          songs: existingCache?.songs ?? songs,
+          songsPage: existingCache?.songsPage ?? 1,
+          songsHasMore: existingCache?.songsHasMore ?? songsHasMore,
+          artistMvs: existingCache?.artistMvs ?? artistMvs,
+          relatedItems: existingCache?.relatedItems ?? relatedItems,
+          similarArtists: existingCache?.similarArtists ?? similarArtists,
+          relatedHasMore: existingCache?.relatedHasMore ?? relatedHasMore,
+          artistMvsHasMore: existingCache?.artistMvsHasMore ?? artistMvsHasMore,
         );
         if (detailIdentity == identity && resolvedImage != detailImageUrl) {
           setState(() => detailImageUrl = resolvedImage);
@@ -1453,6 +1504,85 @@ class _MusicShellState extends State<MusicShell>
       }
     }
     return null;
+  }
+
+  Future<void> _loadMoreDetailSongs() async {
+    if (detailSongsLoadingMore || !detailSongsHasMore) return;
+    if (_detailSongsRetryAfter != null &&
+        DateTime.now().isBefore(_detailSongsRetryAfter!)) {
+      return;
+    }
+    final identity = detailIdentity;
+    final rank = detailRank;
+    final artist = detailCatalogItem;
+    final isRank = rank != null;
+    final isArtist = !isRank && artist?.category == SearchCategory.artist;
+    if (!isRank && !isArtist) return;
+
+    final pageSize = isRank ? _rankSongsPageSize : _artistSongsPageSize;
+    final nextPage = detailSongsPage + 1;
+    _detailSongsRetryAfter = null;
+    setState(() => detailSongsLoadingMore = true);
+    try {
+      final rawMore = isRank
+          ? await repository.getRankSongs(
+              rank.rankId,
+              page: nextPage,
+              pageSize: pageSize,
+            )
+          : await repository.getCatalogSongsPage(
+              artist!,
+              page: nextPage,
+              pageSize: pageSize,
+            );
+      if (!mounted || detailIdentity != identity) return;
+      final mapped = rawMore.map(libraryController.withFavoriteState).toList();
+      final merged = <Song>[...detailSongs];
+      final seen = <String>{
+        for (final song in detailSongs)
+          song.hash?.isNotEmpty == true ? song.hash! : song.id,
+      };
+      final beforeCount = merged.length;
+      for (final song in mapped) {
+        final key = song.hash?.isNotEmpty == true ? song.hash! : song.id;
+        if (key.isEmpty || !seen.add(key)) continue;
+        merged.add(song);
+      }
+      final hasMore = rawMore.length >= pageSize && merged.length > beforeCount;
+      if (isRank) {
+        _rankDetailCache[rank.rankId] = merged;
+      } else if (identity != null) {
+        final existing = _catalogDetailCache[identity];
+        if (existing != null) {
+          _catalogDetailCache[identity] = _CachedCatalogDetail(
+            item: existing.item,
+            imageUrl: existing.imageUrl,
+            songs: merged,
+            songsPage: nextPage,
+            songsHasMore: hasMore,
+            artistMvs: existing.artistMvs,
+            relatedItems: existing.relatedItems,
+            similarArtists: existing.similarArtists,
+            relatedHasMore: existing.relatedHasMore,
+            artistMvsHasMore: existing.artistMvsHasMore,
+          );
+        }
+      }
+      setState(() {
+        detailSongs = merged;
+        detailSongsPage = nextPage;
+        detailSongsHasMore = hasMore;
+        detailSongsLoadingMore = false;
+      });
+    } catch (error) {
+      if (!mounted || detailIdentity != identity) return;
+      // 瞬时网络异常不永久关闭后续分页，仅短暂冷却避免滚动连续重试。
+      _detailSongsRetryAfter = DateTime.now().add(const Duration(seconds: 3));
+      setState(() {
+        detailSongsLoadingMore = false;
+      });
+      _showNotice('加载更多失败，稍后滚动可重试', kind: AppNoticeKind.error);
+    }
   }
 
   Future<void> _loadMoreArtistAlbums() async {
@@ -1567,6 +1697,10 @@ class _MusicShellState extends State<MusicShell>
       detailHeaderArtistName = null;
       detailImageUrl = initialCover;
       detailSongs = cachedSongs;
+      detailSongsLoadingMore = false;
+      detailSongsHasMore = false;
+      detailSongsPage = 1;
+      _detailSongsRetryAfter = null;
       detailRelatedItems = [];
       detailSimilarArtists = [];
       detailRelatedLoadingMore = false;
@@ -1709,11 +1843,16 @@ class _MusicShellState extends State<MusicShell>
             ? await _resolveArtistHeaderImage(finalItem, songs)
             : finalItem.imageUrl;
         if (!mounted) return;
+        final songsHasMore =
+            item.category == SearchCategory.artist &&
+            songs.length >= _artistSongsPageSize;
         if (detailIdentity != null) {
           _catalogDetailCache[detailIdentity!] = _CachedCatalogDetail(
             item: finalItem,
             imageUrl: artistHeaderImage,
             songs: songs,
+            songsPage: 1,
+            songsHasMore: songsHasMore,
             artistMvs: artistMvs,
             relatedItems: relatedItems,
             similarArtists: similarArtists,
@@ -1727,6 +1866,9 @@ class _MusicShellState extends State<MusicShell>
         setState(() {
           detailCatalogItem = finalItem;
           detailSongs = songs;
+          detailSongsPage = 1;
+          detailSongsHasMore = songsHasMore;
+          detailSongsLoadingMore = false;
           detailRelatedItems = relatedItems;
           detailSimilarArtists = similarArtists;
           detailArtistMvs = artistMvs;
@@ -2331,15 +2473,18 @@ class _MusicShellState extends State<MusicShell>
         headerArtistName: detailHeaderArtistName,
         imageUrl: detailImageUrl,
         songs: detailSongs,
+        songsPage: detailSongsPage,
+        songsHasMore: detailSongsHasMore,
+        songsLoadingMore: false,
         artistMvs: detailArtistMvs,
         relatedItems: detailRelatedItems,
         similarArtists: detailSimilarArtists,
         relatedPage: detailRelatedPage,
         relatedHasMore: detailRelatedHasMore,
-        relatedLoadingMore: detailRelatedLoadingMore,
+        relatedLoadingMore: false,
         artistMvsPage: detailArtistMvsPage,
         artistMvsHasMore: detailArtistMvsHasMore,
-        artistMvsLoadingMore: detailArtistMvsLoadingMore,
+        artistMvsLoadingMore: false,
         isLoading: detailLoading,
         kind: detailKind,
         playlist: detailPlaylist,
@@ -2364,6 +2509,11 @@ class _MusicShellState extends State<MusicShell>
         detailIdentity = null;
         detailStorageKeyPrefix = null;
         detailSelectedTab = 0;
+        detailSongs = [];
+        detailSongsLoadingMore = false;
+        detailSongsHasMore = false;
+        detailSongsPage = 1;
+        _detailSongsRetryAfter = null;
         detailSimilarArtists = [];
         detailRelatedLoadingMore = false;
         detailRelatedHasMore = false;
@@ -2385,15 +2535,19 @@ class _MusicShellState extends State<MusicShell>
       detailHeaderArtistName = previous.headerArtistName;
       detailImageUrl = previous.imageUrl;
       detailSongs = previous.songs;
+      detailSongsPage = previous.songsPage;
+      detailSongsHasMore = previous.songsHasMore;
+      detailSongsLoadingMore = false;
+      _detailSongsRetryAfter = null;
       detailArtistMvs = previous.artistMvs;
       detailRelatedItems = previous.relatedItems;
       detailSimilarArtists = previous.similarArtists;
       detailRelatedPage = previous.relatedPage;
       detailRelatedHasMore = previous.relatedHasMore;
-      detailRelatedLoadingMore = previous.relatedLoadingMore;
+      detailRelatedLoadingMore = false;
       detailArtistMvsPage = previous.artistMvsPage;
       detailArtistMvsHasMore = previous.artistMvsHasMore;
-      detailArtistMvsLoadingMore = previous.artistMvsLoadingMore;
+      detailArtistMvsLoadingMore = false;
       detailLoading = previous.isLoading;
       detailKind = previous.kind;
       detailPlaylist = previous.playlist;
@@ -2791,6 +2945,9 @@ class _MusicShellState extends State<MusicShell>
         releaseDate:
             detailCatalogItem?.releaseDate ?? detailPlaylist?.releaseDate,
         songs: detailSongs,
+        songsLoadingMore: detailSongsLoadingMore,
+        songsCanLoadMore: detailSongsHasMore,
+        onLoadMoreSongs: _loadMoreDetailSongs,
         artistMvs: detailArtistMvs,
         relatedItems: detailRelatedItems,
         similarArtists: detailSimilarArtists,
@@ -3083,6 +3240,9 @@ class _DetailSnapshot {
     required this.headerArtistName,
     required this.imageUrl,
     required this.songs,
+    this.songsPage = 1,
+    this.songsHasMore = false,
+    this.songsLoadingMore = false,
     required this.artistMvs,
     required this.relatedItems,
     required this.similarArtists,
@@ -3107,6 +3267,9 @@ class _DetailSnapshot {
   final String? headerArtistName;
   final String? imageUrl;
   final List<Song> songs;
+  final int songsPage;
+  final bool songsHasMore;
+  final bool songsLoadingMore;
   final List<Song> artistMvs;
   final List<SearchCatalogItem> relatedItems;
   final List<SearchCatalogItem> similarArtists;
@@ -3130,6 +3293,8 @@ class _CachedCatalogDetail {
     required this.item,
     required this.imageUrl,
     required this.songs,
+    this.songsPage = 1,
+    this.songsHasMore = false,
     this.artistMvs = const [],
     this.relatedItems = const [],
     this.similarArtists = const [],
@@ -3140,6 +3305,8 @@ class _CachedCatalogDetail {
   final SearchCatalogItem item;
   final String? imageUrl;
   final List<Song> songs;
+  final int songsPage;
+  final bool songsHasMore;
   final List<Song> artistMvs;
   final List<SearchCatalogItem> relatedItems;
   final List<SearchCatalogItem> similarArtists;

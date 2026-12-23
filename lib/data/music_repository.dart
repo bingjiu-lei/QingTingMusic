@@ -9,7 +9,11 @@ abstract interface class MusicRepository {
   Future<ArtistDirectory> getArtistDirectory({int type = 0, int sexType = 0});
   Future<List<RankChartItem>> getAllRanks();
   Future<List<RankChartItem>> getFeaturedRanks();
-  Future<List<Song>> getRankSongs(int rankId, {int pageSize = 50});
+  Future<List<Song>> getRankSongs(
+    int rankId, {
+    int page = 1,
+    int pageSize = 50,
+  });
   Future<List<Song>> getHotSongs();
 
   Future<List<Song>> getNewSongs();
@@ -28,18 +32,38 @@ abstract interface class MusicRepository {
 
   Future<List<String>> searchSuggestions(String keyword);
 
-  Future<List<Song>> searchSongs(String keyword);
+  Future<List<Song>> searchSongs(
+    String keyword, {
+    int page = 1,
+    int pageSize = 30,
+  });
 
-  Future<List<Song>> searchBilibiliSongs(String keyword);
+  Future<List<Song>> searchBilibiliSongs(
+    String keyword, {
+    int page = 1,
+    int pageSize = 30,
+  });
 
-  Future<List<Song>> searchNeteaseSongs(String keyword);
+  Future<List<Song>> searchNeteaseSongs(
+    String keyword, {
+    int page = 1,
+    int pageSize = 30,
+  });
 
   Future<List<SearchCatalogItem>> searchCatalog(
     String keyword,
-    SearchCategory category,
-  );
+    SearchCategory category, {
+    int page = 1,
+    int pageSize = 30,
+  });
 
   Future<List<Song>> getCatalogSongs(SearchCatalogItem item);
+
+  Future<List<Song>> getCatalogSongsPage(
+    SearchCatalogItem item, {
+    int page = 1,
+    int pageSize = 100,
+  });
 
   Future<List<SearchCatalogItem>> getArtistAlbums(SearchCatalogItem artist);
 
