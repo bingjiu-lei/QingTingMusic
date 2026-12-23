@@ -150,37 +150,84 @@ class NeteaseService {
     }
 
     final outerUrl = 'https://music.163.com/song/media/outer/url?id=$rawId.mp3';
+    const maxAttempts = 2;
+    StateError? lastUnavailableError;
 
-    try {
-      final redirectResp = await _dio.get<dynamic>(
-        outerUrl,
-        options: Options(
-          followRedirects: false,
-          validateStatus: (status) => status != null && status < 400,
-        ),
-      );
-
-      final location = redirectResp.headers.value('location')?.trim() ?? '';
-      if (location.isEmpty || location.contains('404')) {
-        throw StateError('该云音乐歌曲受版权或 VIP 限制，无法公开免登播放');
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      if (attempt > 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
       }
+      try {
+        final redirectResp = await _dio.get<ResponseBody>(
+          outerUrl,
+          options: Options(
+            followRedirects: false,
+            responseType: ResponseType.stream,
+            validateStatus: (status) => status != null && status < 400,
+          ),
+        );
 
-      return song.copyWith(
-        audioUrl: location,
-        playbackQuality: 'HQ',
-        playbackSource: 'netease',
-        isSpecialSource: true,
-      );
-    } on StateError {
-      rethrow;
-    } catch (_) {
-      return song.copyWith(
-        audioUrl: outerUrl,
-        playbackQuality: 'HQ',
-        playbackSource: 'netease',
-        isSpecialSource: true,
-      );
+        final statusCode = redirectResp.statusCode ?? 0;
+        final location = redirectResp.headers.value('location')?.trim() ?? '';
+        final contentType =
+            redirectResp.headers.value('content-type')?.toLowerCase() ?? '';
+        final body = redirectResp.data;
+        if (body != null) {
+          try {
+            await body.stream
+                .listen((_) {})
+                .cancel()
+                .timeout(const Duration(milliseconds: 300));
+          } catch (_) {}
+        }
+
+        // 部分情况下接口会直接 200 返回音频流，此时不应误报为版权/VIP 限制。
+        if (statusCode == 200 &&
+            location.isEmpty &&
+            contentType.contains('audio')) {
+          return song.copyWith(
+            audioUrl: outerUrl,
+            playbackQuality: 'HQ',
+            playbackSource: 'netease',
+            isSpecialSource: true,
+          );
+        }
+
+        if (location.isEmpty || _isUnavailableRedirect(location)) {
+          lastUnavailableError = StateError(
+            location.isEmpty
+                ? '云音乐播放地址获取失败，请稍后重试'
+                : '该云音乐歌曲暂不可公开播放（可能受版权/VIP限制或接口临时异常）',
+          );
+          continue;
+        }
+
+        return song.copyWith(
+          audioUrl: location,
+          playbackQuality: 'HQ',
+          playbackSource: 'netease',
+          isSpecialSource: true,
+        );
+      } on StateError catch (error) {
+        lastUnavailableError = error;
+      } catch (_) {
+        return song.copyWith(
+          audioUrl: outerUrl,
+          playbackQuality: 'HQ',
+          playbackSource: 'netease',
+          isSpecialSource: true,
+        );
+      }
     }
+
+    throw lastUnavailableError ?? StateError('云音乐播放地址获取失败，请稍后重试');
+  }
+
+  static bool _isUnavailableRedirect(String location) {
+    final uri = Uri.tryParse(location);
+    if (uri == null) return location.trim().isEmpty;
+    final path = uri.path.toLowerCase();
+    return path == '/404' || path.endsWith('/404');
   }
 
   /// 获取云音乐歌词
