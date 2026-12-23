@@ -29,6 +29,8 @@ class MusicSearchController extends ChangeNotifier {
   final MusicSearchCacheService cacheService;
 
   String keyword = '';
+  /// 当前已展示搜索结果对应的查询词；已有结果后继续编辑输入框但未提交时，与 [keyword] 保持分离。
+  String activeQuery = '';
   List<String> history = const [];
   List<String> suggestions = const [];
   List<Song> results = const [];
@@ -58,7 +60,7 @@ class MusicSearchController extends ChangeNotifier {
   final Map<String, Future<List<SearchCatalogItem>>> _catalogRequests = {};
 
   bool get canLoadMore {
-    final query = keyword.trim();
+    final query = activeQuery.trim();
     if (!hasSearched ||
         isLoading ||
         isLoadingMore ||
@@ -92,7 +94,7 @@ class MusicSearchController extends ChangeNotifier {
 
   /// 单曲搜索结果顶部展示的高相关度歌手（复用已预取的歌手搜索结果）。
   SearchCatalogItem? get matchedArtist {
-    final query = keyword.trim();
+    final query = activeQuery.trim();
     if (!hasSearched ||
         category != SearchCategory.song ||
         query.isEmpty ||
@@ -171,26 +173,27 @@ class MusicSearchController extends ChangeNotifier {
 
   Future<void> updateKeyword(String value) async {
     keyword = value;
-    hasSearched = false;
-    isLoading = false;
-    isLoadingMore = false;
-    loadMoreError = null;
-    _nextLoadMoreRetryAt = null;
-    results = const [];
-    catalogResults = const [];
-    errorText = null;
-    requiresLogin = false;
-    // 关键词已变化，作废仍在途的搜索请求，避免旧搜索完成后回写结果，
-    // 造成界面状态(未搜索)与数据(旧结果)不一致。
-    _searchRequest++;
     final query = value.trim();
     final request = ++_suggestionRequest;
     if (query.isEmpty) {
+      activeQuery = '';
+      hasSearched = false;
+      isLoading = false;
+      isLoadingMore = false;
+      loadMoreError = null;
+      _nextLoadMoreRetryAt = null;
+      results = const [];
+      catalogResults = const [];
+      errorText = null;
+      requiresLogin = false;
+      // 关键词已清空，作废仍在途的搜索请求，避免旧搜索完成后回写结果。
+      _searchRequest++;
       suggestions = const [];
       notifyListeners();
       return;
     }
 
+    // 已有搜索结果时继续改词不折叠、不清空结果，仅更新联想词供浮层展示。
     notifyListeners();
     await Future<void>.delayed(const Duration(milliseconds: 250));
     if (request != _suggestionRequest) return;
@@ -209,7 +212,9 @@ class MusicSearchController extends ChangeNotifier {
     final query = (value ?? keyword).trim();
     if (query.isEmpty) return;
 
+    _suggestionRequest++;
     keyword = query;
+    activeQuery = query;
     suggestions = const [];
     hasSearched = true;
     isLoading = true;
@@ -237,7 +242,7 @@ class MusicSearchController extends ChangeNotifier {
                   if (request == _searchRequest &&
                       !isLoading &&
                       category == SearchCategory.song &&
-                      keyword.trim() == query &&
+                      activeQuery == query &&
                       hasSearched) {
                     notifyListeners();
                   }
@@ -362,7 +367,7 @@ class MusicSearchController extends ChangeNotifier {
         DateTime.now().isBefore(_nextLoadMoreRetryAt!)) {
       return;
     }
-    final query = keyword.trim();
+    final query = activeQuery.trim();
     final activeCategory = category;
     final activeOtherSource = otherSource;
     final request = _searchRequest;
@@ -395,7 +400,7 @@ class MusicSearchController extends ChangeNotifier {
                 pageSize: _pageSize,
               );
         if (request != _searchRequest ||
-            keyword.trim() != query ||
+            activeQuery != query ||
             category != activeCategory ||
             otherSource != activeOtherSource) {
           return;
@@ -431,7 +436,7 @@ class MusicSearchController extends ChangeNotifier {
           pageSize: _pageSize,
         );
         if (request != _searchRequest ||
-            keyword.trim() != query ||
+            activeQuery != query ||
             category != activeCategory) {
           return;
         }
@@ -456,7 +461,7 @@ class MusicSearchController extends ChangeNotifier {
       }
     } catch (_) {
       if (request != _searchRequest ||
-          keyword.trim() != query ||
+          activeQuery != query ||
           category != activeCategory ||
           otherSource != activeOtherSource) {
         return;
@@ -478,8 +483,8 @@ class MusicSearchController extends ChangeNotifier {
     isLoadingMore = false;
     loadMoreError = null;
     _nextLoadMoreRetryAt = null;
-    if (hasSearched && keyword.trim().isNotEmpty) {
-      final query = keyword.trim();
+    if (hasSearched && activeQuery.trim().isNotEmpty) {
+      final query = activeQuery.trim();
       if (value == SearchCategory.song || value == SearchCategory.bilibili) {
         final cacheKey = value == SearchCategory.bilibili
             ? '${otherSource.name}:$query'
@@ -517,7 +522,7 @@ class MusicSearchController extends ChangeNotifier {
         notifyListeners();
         return;
       }
-      await search();
+      await search(query);
     } else {
       notifyListeners();
     }
@@ -531,7 +536,7 @@ class MusicSearchController extends ChangeNotifier {
     loadMoreError = null;
     _nextLoadMoreRetryAt = null;
     if (category == SearchCategory.bilibili) {
-      final query = keyword.trim();
+      final query = activeQuery.trim();
       if (hasSearched && query.isNotEmpty) {
         final cacheKey = '${otherSource.name}:$query';
         final cached = _usableSongCache(_sessionSongResults[cacheKey])
@@ -571,7 +576,7 @@ class MusicSearchController extends ChangeNotifier {
         _catalogPages[key] = 1;
         _catalogHasMore[key] = _initialHasMoreForCatalog(items);
         unawaited(cacheService.save(_songCache, _catalogCache));
-        if (keyword.trim() == query && hasSearched) {
+        if (activeQuery == query && hasSearched) {
           if (category == value) {
             catalogResults = _catalogCache[key]!;
             isLoading = false;
@@ -641,6 +646,7 @@ class MusicSearchController extends ChangeNotifier {
 
   void clearAccountState() {
     keyword = '';
+    activeQuery = '';
     suggestions = const [];
     results = const [];
     catalogResults = const [];

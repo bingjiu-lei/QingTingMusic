@@ -57,16 +57,53 @@ class SearchPage extends StatefulWidget {
 class _SearchPageState extends State<SearchPage> {
   late final TextEditingController _textController;
   late final FocusNode _focusNode;
+  final Object _searchTapRegionGroup = Object();
   Timer? _searchTransitionTimer;
   bool _isTransitioningToSearch = false;
   bool _suppressTextListener = false;
+  bool _keepBarPinned = false;
+  bool _isFieldFocused = false;
+  bool _suppressSuggestionsOverlay = false;
 
   @override
   void initState() {
     super.initState();
+    _keepBarPinned = widget.controller.hasSearched;
     _textController = TextEditingController(text: widget.controller.keyword);
     _textController.addListener(_handleTextControllerChanged);
-    _focusNode = FocusNode(debugLabel: 'SearchFieldFocusNode');
+    _focusNode = FocusNode(debugLabel: 'SearchFieldFocusNode')
+      ..addListener(_handleFocusChanged);
+  }
+
+  void _handleFocusChanged() {
+    final hasFocus = _focusNode.hasFocus;
+    if (_isFieldFocused == hasFocus) return;
+    setState(() {
+      _isFieldFocused = hasFocus;
+      if (!hasFocus) {
+        _suppressSuggestionsOverlay = true;
+      }
+    });
+  }
+
+  bool get _shouldShowSuggestionsOverlay =>
+      widget.controller.hasSearched &&
+      widget.controller.keyword.trim().isNotEmpty &&
+      widget.controller.suggestions.isNotEmpty &&
+      _isFieldFocused &&
+      !_suppressSuggestionsOverlay;
+
+  void _dismissSuggestionsOverlay() {
+    if (_suppressSuggestionsOverlay) return;
+    setState(() => _suppressSuggestionsOverlay = true);
+  }
+
+  void _handleEscape() {
+    if (_shouldShowSuggestionsOverlay) {
+      _dismissSuggestionsOverlay();
+      return;
+    }
+    _clearSearch();
   }
 
   @override
@@ -98,8 +135,10 @@ class _SearchPageState extends State<SearchPage> {
       _setSearchText(fillText);
     }
     _searchTransitionTimer?.cancel();
-    if (widget.controller.hasSearched) {
+    _suppressSuggestionsOverlay = true;
+    if (widget.controller.hasSearched || _keepBarPinned) {
       _isTransitioningToSearch = false;
+      _keepBarPinned = true;
       setState(() {});
       unawaited(action());
       return;
@@ -118,8 +157,9 @@ class _SearchPageState extends State<SearchPage> {
   void _clearSearch() {
     _searchTransitionTimer?.cancel();
     _isTransitioningToSearch = false;
+    _suppressSuggestionsOverlay = true;
     _textController.clear();
-    if (widget.controller.keyword.isNotEmpty) {
+    if (widget.controller.keyword.isNotEmpty || widget.controller.hasSearched) {
       widget.controller.updateKeyword('');
     }
     _focusNode.requestFocus();
@@ -138,6 +178,7 @@ class _SearchPageState extends State<SearchPage> {
 
     _searchTransitionTimer?.cancel();
     _isTransitioningToSearch = false;
+    _suppressSuggestionsOverlay = value.text.trim().isEmpty;
     widget.controller.updateKeyword(value.text);
     if (mounted) setState(() {});
   }
@@ -147,7 +188,9 @@ class _SearchPageState extends State<SearchPage> {
     _searchTransitionTimer?.cancel();
     _textController.removeListener(_handleTextControllerChanged);
     _textController.dispose();
-    _focusNode.dispose();
+    _focusNode
+      ..removeListener(_handleFocusChanged)
+      ..dispose();
     super.dispose();
   }
 
@@ -157,11 +200,15 @@ class _SearchPageState extends State<SearchPage> {
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
             _focusNode.requestFocus(),
-        const SingleActivator(LogicalKeyboardKey.escape): _clearSearch,
+        const SingleActivator(LogicalKeyboardKey.escape): _handleEscape,
       },
       child: Builder(
         builder: (context) {
-          final searchField = _searchField();
+          final searchField = TapRegion(
+            groupId: _searchTapRegionGroup,
+            onTapOutside: (_) => _dismissSuggestionsOverlay(),
+            child: _searchField(),
+          );
           final availableHeight =
               (MediaQuery.sizeOf(context).height - 130).clamp(320.0, 2000.0);
           return Padding(
@@ -172,8 +219,13 @@ class _SearchPageState extends State<SearchPage> {
               builder: (context, field) {
                 const barTransitionDuration = Duration(milliseconds: 280);
                 const barTransitionCurve = Curves.fastOutSlowIn;
+                if (widget.controller.hasSearched && !_keepBarPinned) {
+                  _keepBarPinned = true;
+                }
                 final showSearchedLayout =
-                    widget.controller.hasSearched || _isTransitioningToSearch;
+                    widget.controller.hasSearched ||
+                    _isTransitioningToSearch ||
+                    _keepBarPinned;
                 final isIdle =
                     !showSearchedLayout &&
                     widget.controller.keyword.trim().isEmpty;
@@ -185,6 +237,7 @@ class _SearchPageState extends State<SearchPage> {
                               math.max(24.0, availableHeight * 0.11),
                             )
                           : 16.0);
+                final showOverlay = _shouldShowSuggestionsOverlay;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
@@ -204,14 +257,59 @@ class _SearchPageState extends State<SearchPage> {
                     ),
                     const SizedBox(height: 16),
                     Expanded(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1120),
-                        child: SmoothViewSwitcher(
-                          duration: const Duration(milliseconds: 180),
-                          reverseDuration: const Duration(milliseconds: 70),
-                          beginOffset: const Offset(0, 0.009),
-                          child: _content(),
-                        ),
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        alignment: Alignment.topCenter,
+                        children: [
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1120),
+                            child: SmoothViewSwitcher(
+                              duration: const Duration(milliseconds: 180),
+                              reverseDuration: const Duration(milliseconds: 70),
+                              beginOffset: const Offset(0, 0.009),
+                              child: _content(),
+                            ),
+                          ),
+                          Positioned(
+                            top: -8,
+                            left: 0,
+                            right: 0,
+                            child: IgnorePointer(
+                              ignoring: !showOverlay,
+                              child: AnimatedOpacity(
+                                opacity: showOverlay ? 1.0 : 0.0,
+                                duration: const Duration(milliseconds: 130),
+                                curve: Curves.easeOutCubic,
+                                child: AnimatedSlide(
+                                  offset: showOverlay
+                                      ? Offset.zero
+                                      : const Offset(0, -0.025),
+                                  duration: const Duration(milliseconds: 130),
+                                  curve: Curves.easeOutCubic,
+                                  child: showOverlay
+                                      ? TextFieldTapRegion(
+                                          child: TapRegion(
+                                            groupId: _searchTapRegionGroup,
+                                            child: _Suggestions(
+                                              values:
+                                                  widget.controller.suggestions,
+                                              floating: true,
+                                              maxWidth: 900,
+                                              onSelected: (value) =>
+                                                  _triggerSearch(
+                                                    () => widget.controller
+                                                        .search(value),
+                                                    fillText: value,
+                                                  ),
+                                            ),
+                                          ),
+                                        )
+                                      : const SizedBox.shrink(),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -335,6 +433,7 @@ class _SearchPageState extends State<SearchPage> {
       return _Suggestions(
         key: const ValueKey('search-suggestions'),
         values: controller.suggestions,
+        maxWidth: _keepBarPinned ? 900 : 640,
         onSelected: (value) =>
             _triggerSearch(() => controller.search(value), fillText: value),
       );
@@ -343,6 +442,7 @@ class _SearchPageState extends State<SearchPage> {
     return _SearchHistory(
       key: const ValueKey('search-history'),
       values: controller.history,
+      maxWidth: _keepBarPinned ? 900 : 640,
       onSelected: (value) =>
           _triggerSearch(() => controller.useHistory(value), fillText: value),
       onRemove: controller.removeHistory,
@@ -357,24 +457,30 @@ class _SearchPromptShell extends StatelessWidget {
     required this.icon,
     required this.child,
     this.maxWidth = 900,
+    this.floating = false,
   });
 
   final String title;
   final IconData icon;
   final Widget child;
   final double maxWidth;
+  final bool floating;
 
   @override
   Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: GlassSurface(
-          radius: AppRadius.xl,
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-          shadows: AppColors.isDark ? null : AppShadows.soft,
-          child: Column(
+    final isDark = AppColors.isDark;
+    final surface = GlassSurface(
+      radius: AppRadius.xl,
+      blur: floating ? 14 : null,
+      showBorder: !floating,
+      tint: floating
+          ? AppColors.surface.withValues(alpha: isDark ? 0.98 : 0.985)
+          : null,
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+      shadows: floating
+          ? AppShadows.popover
+          : (isDark ? null : AppShadows.soft),
+      child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
@@ -397,7 +503,25 @@ class _SearchPromptShell extends StatelessWidget {
               child,
             ],
           ),
-        ),
+        );
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: floating
+            ? DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(AppRadius.xl),
+                  border: Border.all(
+                    color: AppColors.primary.withValues(
+                      alpha: isDark ? 0.24 : 0.16,
+                    ),
+                  ),
+                ),
+                child: surface,
+              )
+            : surface,
       ),
     );
   }
@@ -830,7 +954,7 @@ class _SearchResultsState extends State<_SearchResults> {
         controller: _scrollController,
         child: ListView.separated(
           key: PageStorageKey(
-            'search-${controller.category.name}-${controller.keyword.trim().toLowerCase()}',
+            'search-${controller.category.name}-${controller.activeQuery.trim().toLowerCase()}',
           ),
           controller: _scrollController,
           physics: const ClampingScrollPhysics(),
@@ -929,7 +1053,7 @@ class _SearchResultsState extends State<_SearchResults> {
       onLoadMore: () => unawaited(controller.loadMore()),
       onRetryLoadMore: () => unawaited(controller.loadMore(manual: true)),
       storageKey: PageStorageKey(
-        'search-${controller.category.name}-${controller.keyword.trim().toLowerCase()}',
+        'search-${controller.category.name}-${controller.activeQuery.trim().toLowerCase()}',
       ),
     );
   }
@@ -1169,21 +1293,26 @@ class _Suggestions extends StatelessWidget {
     super.key,
     required this.values,
     required this.onSelected,
+    this.floating = false,
+    this.maxWidth = 640,
   });
 
   final List<String> values;
   final ValueChanged<String> onSelected;
+  final bool floating;
+  final double maxWidth;
 
   @override
   Widget build(BuildContext context) {
     if (values.isEmpty) {
-      return const _SuggestionEmptyState();
+      return floating ? const SizedBox.shrink() : const _SuggestionEmptyState();
     }
 
     return _SearchPromptShell(
       title: '相关搜索',
       icon: Icons.auto_awesome_rounded,
-      maxWidth: 640,
+      maxWidth: maxWidth,
+      floating: floating,
       child: ListView.builder(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
@@ -1404,12 +1533,14 @@ class _SearchHistory extends StatelessWidget {
     required this.onSelected,
     required this.onRemove,
     required this.onClear,
+    this.maxWidth = 640,
   });
 
   final List<String> values;
   final ValueChanged<String> onSelected;
   final ValueChanged<String> onRemove;
   final VoidCallback onClear;
+  final double maxWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -1420,7 +1551,7 @@ class _SearchHistory extends StatelessWidget {
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640),
+        constraints: BoxConstraints(maxWidth: maxWidth),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,

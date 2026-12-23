@@ -40,6 +40,7 @@ class _MemorySearchCacheService extends MusicSearchCacheService {
 
 class _PagedSearchRepository extends DemoMusicRepository {
   final List<int> songPagesRequested = [];
+  final List<String> songQueriesRequested = [];
   final List<int> catalogPagesRequested = [];
   final List<int> neteasePagesRequested = [];
   bool failNextSongPage2 = false;
@@ -56,12 +57,18 @@ class _PagedSearchRepository extends DemoMusicRepository {
   );
 
   @override
+  Future<List<String>> searchSuggestions(String keyword) async => [
+    '$keyword suggestion',
+  ];
+
+  @override
   Future<List<Song>> searchSongs(
     String keyword, {
     int page = 1,
     int pageSize = 30,
   }) async {
     songPagesRequested.add(page);
+    songQueriesRequested.add(keyword);
     if (page == 1) {
       return List.generate(pageSize, (i) => _song('song-$i', 'hash-$i'));
     }
@@ -307,5 +314,37 @@ void main() {
     expect(repo.catalogPagesRequested, [1, 2]);
     expect(controller.catalogResults.length, 31);
     expect(controller.canLoadMore, isFalse);
+  });
+
+  test('keeps active results and query when editing keyword before submitting', () async {
+    final repo = _PagedSearchRepository();
+    final controller = MusicSearchController(
+      repository: repo,
+      historyService: _MemoryHistoryService(),
+      cacheService: _MemorySearchCacheService(),
+    );
+
+    await controller.search('original');
+    expect(controller.activeQuery, 'original');
+    expect(controller.results.length, 30);
+
+    // Editing keyword without clearing keeps displayed results intact.
+    await controller.updateKeyword('original draft');
+    expect(controller.hasSearched, isTrue);
+    expect(controller.keyword, 'original draft');
+    expect(controller.activeQuery, 'original');
+    expect(controller.results.length, 30);
+    expect(controller.canLoadMore, isTrue);
+
+    // Pagination still loads for activeQuery, not the unsubmitted draft.
+    await controller.loadMore();
+    expect(repo.songQueriesRequested, ['original', 'original']);
+    expect(controller.results.length, 60);
+
+    // Clearing keyword resets search state.
+    await controller.updateKeyword('');
+    expect(controller.hasSearched, isFalse);
+    expect(controller.activeQuery, isEmpty);
+    expect(controller.results, isEmpty);
   });
 }
