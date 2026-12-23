@@ -215,11 +215,9 @@ Win32Window::MessageHandler(HWND hwnd,
     }
 
     case WM_ACTIVATE:
-      if (child_content_ != nullptr) {
+      if (LOWORD(wparam) != WA_INACTIVE && child_content_ != nullptr) {
         SetFocus(child_content_);
-        if (LOWORD(wparam) != WA_INACTIVE) {
-          ImmAssociateContextEx(child_content_, nullptr, IACE_DEFAULT);
-        }
+        ImmAssociateContextEx(child_content_, nullptr, IACE_DEFAULT);
       }
       return 0;
 

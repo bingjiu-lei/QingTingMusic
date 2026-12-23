@@ -531,6 +531,12 @@ LRESULT CALLBACK DesktopLyricProc(HWND hwnd, UINT message, WPARAM wparam,
       RenderDesktopLyricWindow(hwnd);
       return 0;
     }
+    case WM_CAPTURECHANGED:
+    case WM_CANCELMODE:
+      g_lyric.drag_pending = false;
+      g_lyric.dragging = false;
+      g_lyric.pressed_control = -1;
+      return 0;
     case WM_MOUSEWHEEL: {
       if ((GET_KEYSTATE_WPARAM(wparam) & MK_CONTROL) == 0) return 0;
       const int direction = GET_WHEEL_DELTA_WPARAM(wparam) > 0 ? 1 : -1;
@@ -753,14 +759,39 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
   if (message == WM_SYSCOMMAND) {
     if ((wparam & 0xFFF0) == SC_MINIMIZE) {
+      KillTimer(hwnd, kLivePreviewCacheTimer);
       CacheLivePreviewSnapshot(hwnd);
+    }
+  } else if (message == WM_TIMER && wparam == kLivePreviewCacheTimer) {
+    KillTimer(hwnd, kLivePreviewCacheTimer);
+    if (iconic_thumbnail_enabled_ && IsWindowVisible(hwnd) &&
+        !IsIconic(hwnd) && GetForegroundWindow() != hwnd) {
+      CacheLivePreviewSnapshot(hwnd);
+    }
+    return 0;
+  } else if (message == WM_DISPLAYCHANGE ||
+             (message == WM_POWERBROADCAST &&
+              (wparam == PBT_APMRESUMEAUTOMATIC ||
+               wparam == PBT_APMRESUMESUSPEND))) {
+    KillTimer(hwnd, kLivePreviewCacheTimer);
+    ClearLivePreviewSnapshot();
+    if (flutter_controller_) {
+      RECT rect = GetClientArea();
+      HWND child = GetChildContent();
+      if (child != nullptr) {
+        MoveWindow(child, rect.left, rect.top, rect.right - rect.left,
+                   rect.bottom - rect.top, TRUE);
+      }
+      flutter_controller_->ForceRedraw();
     }
   } else if (message == WM_SIZE) {
     if (wparam == SIZE_RESTORED || wparam == SIZE_MAXIMIZED) {
+      KillTimer(hwnd, kLivePreviewCacheTimer);
       ClearLivePreviewSnapshot();
     }
   } else if (message == WM_ACTIVATE) {
     if (LOWORD(wparam) != WA_INACTIVE) {
+      KillTimer(hwnd, kLivePreviewCacheTimer);
       ClearLivePreviewSnapshot();
       HWND child = GetChildContent();
       if (child != nullptr) {
@@ -768,8 +799,14 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         ImmAssociateContextEx(child, nullptr, IACE_DEFAULT);
       }
       ImmAssociateContextEx(hwnd, nullptr, IACE_DEFAULT);
-    } else {
-      CacheLivePreviewSnapshot(hwnd);
+      if (flutter_controller_) {
+        flutter_controller_->ForceRedraw();
+      }
+    } else if (iconic_thumbnail_enabled_) {
+      // Defer PrintWindow out of WM_ACTIVATE so screen lock, remote display
+      // disconnects, or display switches cannot stall window deactivation.
+      KillTimer(hwnd, kLivePreviewCacheTimer);
+      SetTimer(hwnd, kLivePreviewCacheTimer, 150, nullptr);
     }
   } else if (message == WM_SETFOCUS) {
     HWND child = GetChildContent();
@@ -1315,7 +1352,16 @@ HBITMAP CaptureClientBitmap(HWND hwnd, void** out_bits, int& out_width,
   }
 
   HDC screen = GetDC(hwnd);
+  if (!screen) {
+    DeleteObject(bitmap);
+    return nullptr;
+  }
   HDC mem_dc = CreateCompatibleDC(screen);
+  if (!mem_dc) {
+    ReleaseDC(hwnd, screen);
+    DeleteObject(bitmap);
+    return nullptr;
+  }
   HGDIOBJ old = SelectObject(mem_dc, bitmap);
   const BOOL captured =
       PrintWindow(hwnd, mem_dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT);
@@ -1506,6 +1552,9 @@ void FlutterWindow::SendMediaActionWithValue(
 }
 
 void FlutterWindow::DisposeWindowsMedia() {
+  if (HWND hwnd = GetHandle()) {
+    KillTimer(hwnd, kLivePreviewCacheTimer);
+  }
   ClearLivePreviewSnapshot();
   UnregisterGlobalMediaHotkeys();
   if (g_lyric.window) {

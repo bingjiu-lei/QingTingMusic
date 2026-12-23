@@ -1987,7 +1987,9 @@ class _MusicShellState extends State<MusicShell>
         await _showLogin();
         if (authController != null && !authController!.isLoggedIn) return;
       }
-      await libraryController.ensureLoaded(LibrarySection.playlists);
+      await libraryController
+          .ensureLoaded(LibrarySection.playlists)
+          .timeout(const Duration(seconds: 15));
       if (!mounted) return;
       final editable = libraryController.editablePlaylists;
       final containingIds = libraryController.getPlaylistIdsContainingSongSync(

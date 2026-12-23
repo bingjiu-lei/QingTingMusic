@@ -52,6 +52,7 @@ class FlutterWindow : public Win32Window {
   static constexpr int kHotkeyGlobalPlay = 5005;
   static constexpr int kHotkeyGlobalNext = 5006;
   static constexpr int kHotkeyGlobalPrev = 5007;
+  static constexpr UINT_PTR kLivePreviewCacheTimer = 5008;
 
   ULONGLONG last_media_action_tick_ = 0;
   bool hotkeys_registered_ = false;
