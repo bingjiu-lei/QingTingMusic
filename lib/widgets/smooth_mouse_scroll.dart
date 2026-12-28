@@ -19,8 +19,12 @@ class _SmoothMouseScrollState extends State<SmoothMouseScroll> {
   double? _target;
 
   void _handlePointerSignal(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent || !widget.controller.hasClients) return;
+    if (event is! PointerScrollEvent ||
+        widget.controller.positions.length != 1) {
+      return;
+    }
     GestureBinding.instance.pointerSignalResolver.register(event, (signal) {
+      if (!mounted || widget.controller.positions.length != 1) return;
       final position = widget.controller.position;
       final base =
           _target?.clamp(position.minScrollExtent, position.maxScrollExtent) ??
@@ -36,7 +40,8 @@ class _SmoothMouseScrollState extends State<SmoothMouseScroll> {
             curve: Curves.easeOutCubic,
           )
           .whenComplete(() {
-            if (widget.controller.hasClients &&
+            if (mounted &&
+                widget.controller.positions.length == 1 &&
                 (widget.controller.offset - (_target ?? 0)).abs() < 0.5) {
               _target = null;
             }

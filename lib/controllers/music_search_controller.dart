@@ -29,6 +29,7 @@ class MusicSearchController extends ChangeNotifier {
   final MusicSearchCacheService cacheService;
 
   String keyword = '';
+
   /// 当前已展示搜索结果对应的查询词；已有结果后继续编辑输入框但未提交时，与 [keyword] 保持分离。
   String activeQuery = '';
   List<String> history = const [];
@@ -78,7 +79,9 @@ class MusicSearchController extends ChangeNotifier {
   }
 
   String _activeSongCacheKey(String query) =>
-      category == SearchCategory.bilibili ? '${otherSource.name}:$query' : query;
+      category == SearchCategory.bilibili
+      ? '${otherSource.name}:$query'
+      : query;
 
   bool _initialHasMoreForSongs(SearchCategory cat, List<Song> songs) {
     if (songs.isEmpty) return false;
@@ -208,12 +211,14 @@ class MusicSearchController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> search([String? value]) async {
+  Future<void> search([String? value, bool preserveKeyword = false]) async {
     final query = (value ?? keyword).trim();
     if (query.isEmpty) return;
 
     _suggestionRequest++;
-    keyword = query;
+    if (!preserveKeyword) {
+      keyword = query;
+    }
     activeQuery = query;
     suggestions = const [];
     hasSearched = true;
@@ -308,9 +313,7 @@ class MusicSearchController extends ChangeNotifier {
             ? sessionCatalog
             : _catalogCache[key];
         final usedCache = cached != null && cached.isNotEmpty;
-        final items = usedCache
-            ? cached
-            : await _loadCatalog(query, category);
+        final items = usedCache ? cached : await _loadCatalog(query, category);
         if (request != _searchRequest) return;
         catalogResults = items;
         if (!usedCache) {
@@ -480,6 +483,7 @@ class MusicSearchController extends ChangeNotifier {
   Future<void> selectCategory(SearchCategory value) async {
     if (category == value) return;
     category = value;
+    _searchRequest++;
     isLoadingMore = false;
     loadMoreError = null;
     _nextLoadMoreRetryAt = null;
@@ -506,10 +510,9 @@ class MusicSearchController extends ChangeNotifier {
         }
       }
       final key = '${value.name}:$query';
-      final cached =
-          (_sessionCatalogResults[key]?.isNotEmpty == true)
-              ? _sessionCatalogResults[key]
-              : _catalogCache[key];
+      final cached = (_sessionCatalogResults[key]?.isNotEmpty == true)
+          ? _sessionCatalogResults[key]
+          : _catalogCache[key];
       if (cached != null && cached.isNotEmpty) {
         _catalogPages.putIfAbsent(key, () => 1);
         _catalogHasMore.putIfAbsent(
@@ -522,7 +525,7 @@ class MusicSearchController extends ChangeNotifier {
         notifyListeners();
         return;
       }
-      await search(query);
+      await search(query, true);
     } else {
       notifyListeners();
     }
@@ -532,6 +535,7 @@ class MusicSearchController extends ChangeNotifier {
   void selectOtherSource(OtherSourceSubCategory source) {
     if (otherSource == source) return;
     otherSource = source;
+    _searchRequest++;
     isLoadingMore = false;
     loadMoreError = null;
     _nextLoadMoreRetryAt = null;
@@ -554,7 +558,7 @@ class MusicSearchController extends ChangeNotifier {
           notifyListeners();
           return;
         }
-        unawaited(search(query));
+        unawaited(search(query, true));
         return;
       }
     }

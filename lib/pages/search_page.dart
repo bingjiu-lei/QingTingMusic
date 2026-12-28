@@ -157,6 +157,7 @@ class _SearchPageState extends State<SearchPage> {
   void _clearSearch() {
     _searchTransitionTimer?.cancel();
     _isTransitioningToSearch = false;
+    _keepBarPinned = false;
     _suppressSuggestionsOverlay = true;
     _textController.clear();
     if (widget.controller.keyword.isNotEmpty || widget.controller.hasSearched) {
@@ -209,8 +210,8 @@ class _SearchPageState extends State<SearchPage> {
             onTapOutside: (_) => _dismissSuggestionsOverlay(),
             child: _searchField(),
           );
-          final availableHeight =
-              (MediaQuery.sizeOf(context).height - 130).clamp(320.0, 2000.0);
+          final availableHeight = (MediaQuery.sizeOf(context).height - 130)
+              .clamp(320.0, 2000.0);
           return Padding(
             padding: const EdgeInsets.fromLTRB(8, 6, 14, 12),
             child: AnimatedBuilder(
@@ -481,29 +482,25 @@ class _SearchPromptShell extends StatelessWidget {
           ? AppShadows.popover
           : (isDark ? null : AppShadows.soft),
       child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(6, 2, 4, 10),
-                child: Row(
-                  children: [
-                    Icon(icon, size: 18, color: AppColors.primary),
-                    const SizedBox(width: 8),
-                    Text(
-                      title,
-                      style: AppTypography.style(
-                        14.5,
-                        750,
-                        color: AppColors.text,
-                      ),
-                    ),
-                  ],
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 2, 4, 10),
+            child: Row(
+              children: [
+                Icon(icon, size: 18, color: AppColors.primary),
+                const SizedBox(width: 8),
+                Text(
+                  title,
+                  style: AppTypography.style(14.5, 750, color: AppColors.text),
                 ),
-              ),
-              child,
-            ],
+              ],
+            ),
           ),
-        );
+          child,
+        ],
+      ),
+    );
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -715,7 +712,11 @@ class _SearchResultsState extends State<_SearchResults> {
 
   void _handleScroll() {
     final controller = widget.controller;
-    if (!controller.canLoadMore || !_scrollController.hasClients) return;
+    if (!mounted ||
+        !controller.canLoadMore ||
+        _scrollController.positions.length != 1) {
+      return;
+    }
     if (_scrollController.position.extentAfter < 600) {
       unawaited(controller.loadMore());
     }
@@ -781,8 +782,6 @@ class _SearchResultsState extends State<_SearchResults> {
                   PlayAllHeaderButton(
                     onTap: () {
                       if (controller.category == SearchCategory.song ||
-                          controller.category == SearchCategory.bilibili ||
-                          controller.category == SearchCategory.bilibili ||
                           controller.category == SearchCategory.bilibili) {
                         widget.onPlayAll(controller.results);
                       } else {
@@ -1006,9 +1005,8 @@ class _SearchResultsState extends State<_SearchResults> {
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 child: Center(
                   child: TextButton(
-                    onPressed: () => unawaited(
-                      controller.loadMore(manual: true),
-                    ),
+                    onPressed: () =>
+                        unawaited(controller.loadMore(manual: true)),
                     child: Text(controller.loadMoreError!),
                   ),
                 ),

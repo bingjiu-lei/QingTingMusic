@@ -30,7 +30,9 @@ class _MemorySearchCacheService extends MusicSearchCacheService {
     Map<String, List<SearchCatalogItem>> catalogs,
   ) async {
     stored = MusicSearchCache(
-      songs: {for (final entry in songs.entries) entry.key: List.of(entry.value)},
+      songs: {
+        for (final entry in songs.entries) entry.key: List.of(entry.value),
+      },
       catalogs: {
         for (final entry in catalogs.entries) entry.key: List.of(entry.value),
       },
@@ -80,10 +82,7 @@ class _PagedSearchRepository extends DemoMusicRepository {
       return [
         // Duplicate from page 1 should be deduped.
         _song('song-0', 'hash-0'),
-        ...List.generate(
-          pageSize,
-          (i) => _song('song-p2-$i', 'hash-p2-$i'),
-        ),
+        ...List.generate(pageSize, (i) => _song('song-p2-$i', 'hash-p2-$i')),
       ];
     }
     if (page == 3) {
@@ -195,40 +194,43 @@ void main() {
     expect(cache.stored.songs['test']?.length, 30);
   });
 
-  test('restores persisted page-1 cache cleanly and still loads pages 2 and 3', () async {
-    final repo = _PagedSearchRepository();
-    final cache = _MemorySearchCacheService();
-    final firstSession = MusicSearchController(
-      repository: repo,
-      historyService: _MemoryHistoryService(),
-      cacheService: cache,
-    );
+  test(
+    'restores persisted page-1 cache cleanly and still loads pages 2 and 3',
+    () async {
+      final repo = _PagedSearchRepository();
+      final cache = _MemorySearchCacheService();
+      final firstSession = MusicSearchController(
+        repository: repo,
+        historyService: _MemoryHistoryService(),
+        cacheService: cache,
+      );
 
-    await firstSession.search('persist');
-    await firstSession.loadMore();
-    expect(firstSession.results.length, 60);
+      await firstSession.search('persist');
+      await firstSession.loadMore();
+      expect(firstSession.results.length, 60);
 
-    // Trigger another cache save in the same session (e.g. searching another keyword).
-    await firstSession.search('other');
-    expect(cache.stored.songs['persist']?.length, 30);
+      // Trigger another cache save in the same session (e.g. searching another keyword).
+      await firstSession.search('other');
+      expect(cache.stored.songs['persist']?.length, 30);
 
-    // Simulate app restart with persisted cache.
-    final restartedRepo = _PagedSearchRepository();
-    final restarted = MusicSearchController(
-      repository: restartedRepo,
-      historyService: _MemoryHistoryService(),
-      cacheService: cache,
-    );
-    await restarted.initialize();
-    await restarted.search('persist');
-    expect(restarted.results.length, 30);
-    expect(restarted.canLoadMore, isTrue);
+      // Simulate app restart with persisted cache.
+      final restartedRepo = _PagedSearchRepository();
+      final restarted = MusicSearchController(
+        repository: restartedRepo,
+        historyService: _MemoryHistoryService(),
+        cacheService: cache,
+      );
+      await restarted.initialize();
+      await restarted.search('persist');
+      expect(restarted.results.length, 30);
+      expect(restarted.canLoadMore, isTrue);
 
-    await restarted.loadMore();
-    await restarted.loadMore();
-    expect(restartedRepo.songPagesRequested, [2, 3]);
-    expect(restarted.results.length, 61);
-  });
+      await restarted.loadMore();
+      await restarted.loadMore();
+      expect(restartedRepo.songPagesRequested, [2, 3]);
+      expect(restarted.results.length, 61);
+    },
+  );
 
   test('keeps session multi-page results when switching tabs', () async {
     final repo = _PagedSearchRepository();
@@ -248,54 +250,60 @@ void main() {
     expect(controller.canLoadMore, isTrue);
   });
 
-  test('keeps hasMore and allows manual retry after transient failure', () async {
-    final repo = _PagedSearchRepository()..failNextSongPage2 = true;
-    final controller = MusicSearchController(
-      repository: repo,
-      historyService: _MemoryHistoryService(),
-      cacheService: _MemorySearchCacheService(),
-    );
+  test(
+    'keeps hasMore and allows manual retry after transient failure',
+    () async {
+      final repo = _PagedSearchRepository()..failNextSongPage2 = true;
+      final controller = MusicSearchController(
+        repository: repo,
+        historyService: _MemoryHistoryService(),
+        cacheService: _MemorySearchCacheService(),
+      );
 
-    await controller.search('retry');
-    await controller.loadMore();
-    expect(controller.results.length, 30);
-    expect(controller.canLoadMore, isTrue);
-    expect(controller.loadMoreError, isNotNull);
+      await controller.search('retry');
+      await controller.loadMore();
+      expect(controller.results.length, 30);
+      expect(controller.canLoadMore, isTrue);
+      expect(controller.loadMoreError, isNotNull);
 
-    // Auto retry immediately is throttled by cooldown.
-    await controller.loadMore();
-    expect(repo.songPagesRequested, [1, 2]);
+      // Auto retry immediately is throttled by cooldown.
+      await controller.loadMore();
+      expect(repo.songPagesRequested, [1, 2]);
 
-    // Manual retry bypasses cooldown and succeeds.
-    await controller.loadMore(manual: true);
-    expect(repo.songPagesRequested, [1, 2, 2]);
-    expect(controller.loadMoreError, isNull);
-    expect(controller.results.length, 60);
-  });
+      // Manual retry bypasses cooldown and succeeds.
+      await controller.loadMore(manual: true);
+      expect(repo.songPagesRequested, [1, 2, 2]);
+      expect(controller.loadMoreError, isNull);
+      expect(controller.results.length, 60);
+    },
+  );
 
-  test('loads next page for netease even when page 1 has fewer than 30 items', () async {
-    final repo = _PagedSearchRepository();
-    final controller = MusicSearchController(
-      repository: repo,
-      historyService: _MemoryHistoryService(),
-      cacheService: _MemorySearchCacheService(),
-    );
-    controller.category = SearchCategory.bilibili;
-    controller.otherSource = OtherSourceSubCategory.netease;
+  test(
+    'loads next page for netease even when page 1 has fewer than 30 items',
+    () async {
+      final repo = _PagedSearchRepository();
+      final controller = MusicSearchController(
+        repository: repo,
+        historyService: _MemoryHistoryService(),
+        cacheService: _MemorySearchCacheService(),
+      );
+      controller.category = SearchCategory.bilibili;
+      controller.otherSource = OtherSourceSubCategory.netease;
 
-    await controller.search('men i trust');
-    expect(controller.results.length, 10);
-    expect(controller.canLoadMore, isTrue);
+      await controller.search('men i trust');
+      expect(controller.results.length, 10);
+      expect(controller.canLoadMore, isTrue);
 
-    await controller.loadMore();
-    expect(repo.neteasePagesRequested, [1, 2]);
-    expect(controller.results.length, 11);
-    expect(controller.canLoadMore, isTrue);
+      await controller.loadMore();
+      expect(repo.neteasePagesRequested, [1, 2]);
+      expect(controller.results.length, 11);
+      expect(controller.canLoadMore, isTrue);
 
-    await controller.loadMore();
-    expect(repo.neteasePagesRequested, [1, 2, 3]);
-    expect(controller.canLoadMore, isFalse);
-  });
+      await controller.loadMore();
+      expect(repo.neteasePagesRequested, [1, 2, 3]);
+      expect(controller.canLoadMore, isFalse);
+    },
+  );
 
   test('loads next page for catalog search categories', () async {
     final repo = _PagedSearchRepository();
@@ -316,35 +324,74 @@ void main() {
     expect(controller.canLoadMore, isFalse);
   });
 
-  test('keeps active results and query when editing keyword before submitting', () async {
-    final repo = _PagedSearchRepository();
-    final controller = MusicSearchController(
-      repository: repo,
-      historyService: _MemoryHistoryService(),
-      cacheService: _MemorySearchCacheService(),
-    );
+  test(
+    'keeps active results and query when editing keyword before submitting',
+    () async {
+      final repo = _PagedSearchRepository();
+      final controller = MusicSearchController(
+        repository: repo,
+        historyService: _MemoryHistoryService(),
+        cacheService: _MemorySearchCacheService(),
+      );
 
-    await controller.search('original');
-    expect(controller.activeQuery, 'original');
-    expect(controller.results.length, 30);
+      await controller.search('original');
+      expect(controller.activeQuery, 'original');
+      expect(controller.results.length, 30);
 
-    // Editing keyword without clearing keeps displayed results intact.
-    await controller.updateKeyword('original draft');
-    expect(controller.hasSearched, isTrue);
-    expect(controller.keyword, 'original draft');
-    expect(controller.activeQuery, 'original');
-    expect(controller.results.length, 30);
-    expect(controller.canLoadMore, isTrue);
+      // Editing keyword without clearing keeps displayed results intact.
+      await controller.updateKeyword('original draft');
+      expect(controller.hasSearched, isTrue);
+      expect(controller.keyword, 'original draft');
+      expect(controller.activeQuery, 'original');
+      expect(controller.results.length, 30);
+      expect(controller.canLoadMore, isTrue);
 
-    // Pagination still loads for activeQuery, not the unsubmitted draft.
-    await controller.loadMore();
-    expect(repo.songQueriesRequested, ['original', 'original']);
-    expect(controller.results.length, 60);
+      // Pagination still loads for activeQuery, not the unsubmitted draft.
+      await controller.loadMore();
+      expect(repo.songQueriesRequested, ['original', 'original']);
+      expect(controller.results.length, 60);
 
-    // Clearing keyword resets search state.
-    await controller.updateKeyword('');
-    expect(controller.hasSearched, isFalse);
-    expect(controller.activeQuery, isEmpty);
-    expect(controller.results, isEmpty);
-  });
+      // Clearing keyword resets search state.
+      await controller.updateKeyword('');
+      expect(controller.hasSearched, isFalse);
+      expect(controller.activeQuery, isEmpty);
+      expect(controller.results, isEmpty);
+    },
+  );
+
+  test(
+    'switching category preserves unsubmitted keyword and cancels stale loadMore',
+    () async {
+      final repo = _PagedSearchRepository();
+      final controller = MusicSearchController(
+        repository: repo,
+        historyService: _MemoryHistoryService(),
+        cacheService: _MemorySearchCacheService(),
+      );
+
+      await controller.search('alpha');
+      expect(controller.results.length, 30);
+      expect(controller.canLoadMore, isTrue);
+
+      // Edit draft without submitting.
+      await controller.updateKeyword('alpha draft');
+      expect(controller.keyword, 'alpha draft');
+      expect(controller.activeQuery, 'alpha');
+
+      // Start loadMore on old category, then immediately switch category.
+      final staleLoadMore = controller.loadMore();
+      expect(controller.isLoadingMore, isTrue);
+
+      await controller.selectCategory(SearchCategory.playlist);
+      await staleLoadMore;
+
+      // Draft keyword must remain intact for TextField consistency,
+      // and stale song loadMore must not append into catalog results.
+      expect(controller.keyword, 'alpha draft');
+      expect(controller.activeQuery, 'alpha');
+      expect(controller.category, SearchCategory.playlist);
+      expect(controller.catalogResults.length, 30);
+      expect(controller.isLoadingMore, isFalse);
+    },
+  );
 }

@@ -664,7 +664,10 @@ class _CatalogGridState extends State<_CatalogGrid> {
   }
 
   void _handleScroll() {
-    if (!widget.canLoadMore || widget.loadingMore || !_controller.hasClients) {
+    if (!mounted ||
+        !widget.canLoadMore ||
+        widget.loadingMore ||
+        _controller.positions.length != 1) {
       return;
     }
     final position = _controller.position;

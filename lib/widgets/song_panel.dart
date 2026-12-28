@@ -89,9 +89,10 @@ class _SongPanelState extends State<SongPanel> {
   }
 
   void _handleScroll() {
-    if (!widget.canLoadMore ||
+    if (!mounted ||
+        !widget.canLoadMore ||
         widget.loadingMore ||
-        !_scrollController.hasClients) {
+        _scrollController.positions.length != 1) {
       return;
     }
     if (_scrollController.position.extentAfter < 600) {

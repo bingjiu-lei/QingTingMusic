@@ -906,6 +906,10 @@ class _MusicShellState extends State<MusicShell>
       unawaited(_resetAccountScopedData(reloadAfterLogin: nextUserId != null));
     } else if (wasLoggedOut && selectedIndex == 2) {
       unawaited(recommendationController.loadDaily(refresh: true));
+      if (recommendationController.fmError != null ||
+          recommendationController.fmSongs.isEmpty) {
+        unawaited(recommendationController.startFm());
+      }
     }
     _refresh();
   }
@@ -1084,6 +1088,7 @@ class _MusicShellState extends State<MusicShell>
     final seededSongs = rawSeeded
         .map(libraryController.withFavoriteState)
         .toList();
+    final hasMultiPageCache = seededSongs.length > _rankSongsPageSize;
     setState(() {
       _pageTransitionOffset = Offset.zero;
       _contentEntranceOffset = const Offset(0, 0.014);
@@ -1094,8 +1099,10 @@ class _MusicShellState extends State<MusicShell>
       detailImageUrl = rank.coverUrl;
       detailSongs = seededSongs;
       detailSongsLoadingMore = false;
-      detailSongsHasMore = false;
-      detailSongsPage = 1;
+      detailSongsHasMore = hasMultiPageCache;
+      detailSongsPage = hasMultiPageCache
+          ? (seededSongs.length / _rankSongsPageSize).ceil()
+          : 1;
       _detailSongsRetryAfter = null;
       detailRelatedItems = const [];
       detailSimilarArtists = const [];
@@ -1111,6 +1118,7 @@ class _MusicShellState extends State<MusicShell>
       detailStorageKeyPrefix = storageKeyPrefix;
       detailSelectedTab = 0;
     });
+    if (hasMultiPageCache) return;
     try {
       final songs = await repository.getRankSongs(
         rank.rankId,
@@ -1134,7 +1142,12 @@ class _MusicShellState extends State<MusicShell>
       });
     } catch (_) {
       if (!mounted || detailIdentity != identity) return;
-      setState(() => detailLoading = false);
+      setState(() {
+        detailLoading = false;
+        if (detailSongs.length >= _rankSongsPageSize) {
+          detailSongsHasMore = true;
+        }
+      });
     }
   }
 
@@ -1151,6 +1164,7 @@ class _MusicShellState extends State<MusicShell>
     final seededSongs = rawSeeded
         .map(libraryController.withFavoriteState)
         .toList();
+    final hasMultiPageCache = seededSongs.length > _rankSongsPageSize;
     setState(() {
       _pageTransitionOffset = Offset.zero;
       _contentEntranceOffset = const Offset(0, 0.012);
@@ -1160,8 +1174,10 @@ class _MusicShellState extends State<MusicShell>
       detailImageUrl = rank.coverUrl;
       detailSongs = seededSongs;
       detailSongsLoadingMore = false;
-      detailSongsHasMore = false;
-      detailSongsPage = 1;
+      detailSongsHasMore = hasMultiPageCache;
+      detailSongsPage = hasMultiPageCache
+          ? (seededSongs.length / _rankSongsPageSize).ceil()
+          : 1;
       _detailSongsRetryAfter = null;
       detailRelatedItems = const [];
       detailSimilarArtists = const [];
@@ -1177,6 +1193,7 @@ class _MusicShellState extends State<MusicShell>
       detailStorageKeyPrefix = storageKeyPrefix;
       detailSelectedTab = 0;
     });
+    if (hasMultiPageCache) return;
     try {
       final songs = await repository.getRankSongs(
         rank.rankId,
@@ -1200,7 +1217,12 @@ class _MusicShellState extends State<MusicShell>
       });
     } catch (_) {
       if (!mounted || detailIdentity != identity) return;
-      setState(() => detailLoading = false);
+      setState(() {
+        detailLoading = false;
+        if (detailSongs.length >= _rankSongsPageSize) {
+          detailSongsHasMore = true;
+        }
+      });
     }
   }
 
@@ -2566,6 +2588,7 @@ class _MusicShellState extends State<MusicShell>
     _noticeTimer?.cancel();
     _desktopLyricsTimer?.cancel();
     _sessionExpiredSubscription?.cancel();
+    CrashLogService.setRecoverCallback(null);
     widget.themeController.removeListener(_handleThemeChanged);
     if (Platform.isWindows && widget.enableWindowControls) {
       windowManager.removeListener(this);
@@ -2615,261 +2638,248 @@ class _MusicShellState extends State<MusicShell>
           ),
         ),
         child: AsyncOperationOverlay(
-              active:
-                  _playlistOperationBusy && _playlistOperationIndicatorVisible,
-              message: _playlistOperationMessage,
-              top: 72,
-              child: Stack(
+          active: _playlistOperationBusy && _playlistOperationIndicatorVisible,
+          message: _playlistOperationMessage,
+          top: 72,
+          child: Stack(
+            children: [
+              Column(
                 children: [
-                  Column(
-                    children: [
-                      AppWindowCaption(
-                        enabled: widget.enableWindowControls,
-                        transparentOverlay: true,
-                      ),
-                      Expanded(
-                        child: Row(
-                          children: [
-                            AppSidebar(
-                              compact: compactSidebar,
-                              selectedIndex: selectedIndex,
-                              onChanged: (index) {
-                                setState(() {
-                                  _pageTransitionOffset = const Offset(
-                                    0,
-                                    0.009,
-                                  );
-                                  _contentEntranceOffset = Offset.zero;
-                                  selectedIndex = index;
-                                  detailTitle = null;
-                                  detailHeaderArtistName = null;
-                                  detailPlaylist = null;
-                                  detailCatalogItem = null;
-                                  detailIdentity = null;
-                                  detailStorageKeyPrefix = null;
-                                  detailSelectedTab = 0;
-                                  detailHistory.clear();
-                                  showNowPlayingPage = false;
-                                });
-                              },
-                              loginLabel:
-                                  authController?.session.displayName ?? '演示模式',
-                              avatarUrl:
-                                  authController?.session.avatarUrl ?? '',
-                              isLoggedIn: authController?.isLoggedIn ?? false,
-                              vipTooltip: _vipTooltip,
-                              onLogin: _handleAccountEntry,
-                              isDark: widget.themeController.isDark,
-                              onToggleTheme: widget.themeController.toggle,
-                            ),
-                            SidebarDividerHandle(
-                              compact: compactSidebar,
-                              onToggle: () {
-                                setState(() {
-                                  _sidebarExpanded = compactSidebar;
-                                });
-                                unawaited(
-                                  _preferences.write(
-                                    'sidebarExpanded',
-                                    _sidebarExpanded,
-                                  ),
-                                );
-                              },
-                            ),
-                            Expanded(
-                              child: SmoothViewSwitcher(
-                                duration: _pageTransitionOffset == Offset.zero
-                                    ? const Duration(milliseconds: 120)
-                                    : const Duration(milliseconds: 185),
-                                reverseDuration: const Duration(
-                                  milliseconds: 65,
-                                ),
-                                beginOffset: _pageTransitionOffset,
-                                child: _safeSelectedPage(),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      PlayerBar(
-                        controller: playerController,
-                        playbackQualityController: playbackQualityController,
-                        apiClient: apiClient,
-                        libraryController: libraryController,
-                        desktopLyricsVisible: _desktopLyricsVisible,
-                        onDesktopLyricsChanged: (value) {
-                          unawaited(_setDesktopLyricsVisible(value));
-                        },
-                        onNowPlayingPressed:
-                            playerController.currentSong == null
-                            ? null
-                            : () => setState(() => showNowPlayingPage = true),
-                        onOpenAlbum: _openAlbumFromSong,
-                        onOpenArtist: _openArtistFromSong,
-                        onLike: _toggleFavorite,
-                        onAddToPlaylist: _showAddToPlaylist,
-                        isAddedToPlaylist:
-                            playerController.currentSong != null &&
-                            libraryController.isSongInAnyPlaylistSync(
-                              playerController.currentSong!,
-                            ),
-                        currentPlayingPlaylist: _currentPlayingPlaylist,
-                        onRemoveFromCurrentPlaylistAndSkip:
-                            _removeAndSkipCurrent,
-                        isFm: _isFmSession,
-                        onDislikeFm: _handleDislikeFm,
-                        onQueuePressed: () {
-                          setState(() => showQueuePanel = !showQueuePanel);
-                        },
-                      ),
-                    ],
+                  AppWindowCaption(
+                    enabled: widget.enableWindowControls,
+                    transparentOverlay: true,
                   ),
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      ignoring: !showQueuePanel,
-                      child: AnimatedOpacity(
-                        opacity: showQueuePanel ? 1 : 0,
-                        duration: AppMotion.normal,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => setState(() => showQueuePanel = false),
-                          child: ColoredBox(
-                            color: AppColors.scrim,
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: AnimatedSwitcher(
-                                duration: AppMotion.slow,
-                                reverseDuration: AppMotion.normal,
-                                switchInCurve: AppMotion.curve,
-                                switchOutCurve: Curves.easeInCubic,
-                                transitionBuilder: (child, animation) =>
-                                    FadeTransition(
-                                      opacity: animation,
-                                      child: SlideTransition(
-                                        position: Tween<Offset>(
-                                          begin: const Offset(0.08, 0),
-                                          end: Offset.zero,
-                                        ).animate(animation),
-                                        child: child,
+                  Expanded(
+                    child: Row(
+                      children: [
+                        AppSidebar(
+                          compact: compactSidebar,
+                          selectedIndex: selectedIndex,
+                          onChanged: (index) {
+                            setState(() {
+                              _pageTransitionOffset = const Offset(0, 0.009);
+                              _contentEntranceOffset = Offset.zero;
+                              selectedIndex = index;
+                              detailTitle = null;
+                              detailHeaderArtistName = null;
+                              detailPlaylist = null;
+                              detailCatalogItem = null;
+                              detailIdentity = null;
+                              detailStorageKeyPrefix = null;
+                              detailSelectedTab = 0;
+                              detailHistory.clear();
+                              showNowPlayingPage = false;
+                            });
+                          },
+                          loginLabel:
+                              authController?.session.displayName ?? '演示模式',
+                          avatarUrl: authController?.session.avatarUrl ?? '',
+                          isLoggedIn: authController?.isLoggedIn ?? false,
+                          vipTooltip: _vipTooltip,
+                          onLogin: _handleAccountEntry,
+                          isDark: widget.themeController.isDark,
+                          onToggleTheme: widget.themeController.toggle,
+                        ),
+                        SidebarDividerHandle(
+                          compact: compactSidebar,
+                          onToggle: () {
+                            setState(() {
+                              _sidebarExpanded = compactSidebar;
+                            });
+                            unawaited(
+                              _preferences.write(
+                                'sidebarExpanded',
+                                _sidebarExpanded,
+                              ),
+                            );
+                          },
+                        ),
+                        Expanded(
+                          child: SmoothViewSwitcher(
+                            duration: _pageTransitionOffset == Offset.zero
+                                ? const Duration(milliseconds: 120)
+                                : const Duration(milliseconds: 185),
+                            reverseDuration: const Duration(milliseconds: 65),
+                            beginOffset: _pageTransitionOffset,
+                            child: _safeSelectedPage(),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PlayerBar(
+                    controller: playerController,
+                    playbackQualityController: playbackQualityController,
+                    apiClient: apiClient,
+                    libraryController: libraryController,
+                    desktopLyricsVisible: _desktopLyricsVisible,
+                    onDesktopLyricsChanged: (value) {
+                      unawaited(_setDesktopLyricsVisible(value));
+                    },
+                    onNowPlayingPressed: playerController.currentSong == null
+                        ? null
+                        : () => setState(() => showNowPlayingPage = true),
+                    onOpenAlbum: _openAlbumFromSong,
+                    onOpenArtist: _openArtistFromSong,
+                    onLike: _toggleFavorite,
+                    onAddToPlaylist: _showAddToPlaylist,
+                    isAddedToPlaylist:
+                        playerController.currentSong != null &&
+                        libraryController.isSongInAnyPlaylistSync(
+                          playerController.currentSong!,
+                        ),
+                    currentPlayingPlaylist: _currentPlayingPlaylist,
+                    onRemoveFromCurrentPlaylistAndSkip: _removeAndSkipCurrent,
+                    isFm: _isFmSession,
+                    onDislikeFm: _handleDislikeFm,
+                    onQueuePressed: () {
+                      setState(() => showQueuePanel = !showQueuePanel);
+                    },
+                  ),
+                ],
+              ),
+              Positioned.fill(
+                child: IgnorePointer(
+                  ignoring: !showQueuePanel,
+                  child: AnimatedOpacity(
+                    opacity: showQueuePanel ? 1 : 0,
+                    duration: AppMotion.normal,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => setState(() => showQueuePanel = false),
+                      child: ColoredBox(
+                        color: AppColors.scrim,
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: AnimatedSwitcher(
+                            duration: AppMotion.slow,
+                            reverseDuration: AppMotion.normal,
+                            switchInCurve: AppMotion.curve,
+                            switchOutCurve: Curves.easeInCubic,
+                            transitionBuilder: (child, animation) =>
+                                FadeTransition(
+                                  opacity: animation,
+                                  child: SlideTransition(
+                                    position: Tween<Offset>(
+                                      begin: const Offset(0.08, 0),
+                                      end: Offset.zero,
+                                    ).animate(animation),
+                                    child: child,
+                                  ),
+                                ),
+                            child: showQueuePanel
+                                ? GestureDetector(
+                                    key: const ValueKey('queue-panel'),
+                                    onTap: () {},
+                                    child: PlayQueuePanel(
+                                      controller: playerController,
+                                      onClose: () => setState(
+                                        () => showQueuePanel = false,
                                       ),
                                     ),
-                                child: showQueuePanel
-                                    ? GestureDetector(
-                                        key: const ValueKey('queue-panel'),
-                                        onTap: () {},
-                                        child: PlayQueuePanel(
-                                          controller: playerController,
-                                          onClose: () => setState(
-                                            () => showQueuePanel = false,
-                                          ),
-                                        ),
-                                      )
-                                    : const SizedBox(
-                                        key: ValueKey('queue-panel-hidden'),
-                                      ),
-                              ),
-                            ),
+                                  )
+                                : const SizedBox(
+                                    key: ValueKey('queue-panel-hidden'),
+                                  ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                  Positioned(
-                    left: 0,
-                    top: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: IgnorePointer(
-                      ignoring: !showNowPlayingPage,
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 320),
-                        reverseDuration: const Duration(milliseconds: 220),
-                        switchInCurve: Curves.easeOutCubic,
-                        switchOutCurve: Curves.easeInCubic,
-                        transitionBuilder: (child, animation) {
-                          final curved = CurvedAnimation(
-                            parent: animation,
-                            curve: Curves.easeOutCubic,
-                            reverseCurve: Curves.easeInCubic,
-                          );
-                          return FadeTransition(
-                            opacity: curved,
-                            child: SlideTransition(
-                              position: Tween<Offset>(
-                                begin: const Offset(0, 0.032),
-                                end: Offset.zero,
-                              ).animate(curved),
-                              child: child,
-                            ),
-                          );
-                        },
-                        child: showNowPlayingPage
-                            ? RepaintBoundary(
-                                key: const ValueKey('now-playing-page'),
-                                child: NowPlayingPage(
-                                  controller: playerController,
-                                  playbackQualityController:
-                                      playbackQualityController,
-                                  onClose: () => setState(
-                                    () => showNowPlayingPage = false,
+                ),
+              ),
+              Positioned(
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+                child: IgnorePointer(
+                  ignoring: !showNowPlayingPage,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 320),
+                    reverseDuration: const Duration(milliseconds: 220),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (child, animation) {
+                      final curved = CurvedAnimation(
+                        parent: animation,
+                        curve: Curves.easeOutCubic,
+                        reverseCurve: Curves.easeInCubic,
+                      );
+                      return FadeTransition(
+                        opacity: curved,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0, 0.032),
+                            end: Offset.zero,
+                          ).animate(curved),
+                          child: child,
+                        ),
+                      );
+                    },
+                    child: showNowPlayingPage
+                        ? RepaintBoundary(
+                            key: const ValueKey('now-playing-page'),
+                            child: NowPlayingPage(
+                              controller: playerController,
+                              playbackQualityController:
+                                  playbackQualityController,
+                              onClose: () =>
+                                  setState(() => showNowPlayingPage = false),
+                              loadLyrics: _loadLyricsCached,
+                              onLike: _toggleFavorite,
+                              onAddToPlaylist: _showAddToPlaylist,
+                              isAddedToPlaylist:
+                                  playerController.currentSong != null &&
+                                  libraryController.isSongInAnyPlaylistSync(
+                                    playerController.currentSong!,
                                   ),
-                                  loadLyrics: _loadLyricsCached,
-                                  onLike: _toggleFavorite,
-                                  onAddToPlaylist: _showAddToPlaylist,
-                                  isAddedToPlaylist:
-                                      playerController.currentSong != null &&
-                                      libraryController.isSongInAnyPlaylistSync(
-                                        playerController.currentSong!,
-                                      ),
-                                  onOpenArtist: _openArtistFromNowPlaying,
-                                  isFm: _isFmSession,
-                                  onDislikeFm: _handleDislikeFm,
-                                  desktopLyricsVisible: _desktopLyricsVisible,
-                                  onDesktopLyricsChanged: (value) {
-                                    unawaited(_setDesktopLyricsVisible(value));
-                                  },
-                                  showTranslation: _showLyricTranslation,
-                                  showTransliteration:
-                                      _showLyricTransliteration,
-                                  onTranslationChanged: (value) {
-                                    setState(
-                                      () => _showLyricTranslation = value,
-                                    );
-                                    _scheduleDesktopLyricsSync(immediate: true);
-                                  },
-                                  onTransliterationChanged: (value) {
-                                    setState(
-                                      () => _showLyricTransliteration = value,
-                                    );
-                                    _scheduleDesktopLyricsSync(immediate: true);
-                                  },
-                                  loadArtistPortraits:
-                                      repository.getArtistPortraits,
-                                ),
-                              )
-                            : const SizedBox.shrink(
-                                key: ValueKey('now-playing-empty'),
-                              ),
-                      ),
+                              onOpenArtist: _openArtistFromNowPlaying,
+                              isFm: _isFmSession,
+                              onDislikeFm: _handleDislikeFm,
+                              desktopLyricsVisible: _desktopLyricsVisible,
+                              onDesktopLyricsChanged: (value) {
+                                unawaited(_setDesktopLyricsVisible(value));
+                              },
+                              showTranslation: _showLyricTranslation,
+                              showTransliteration: _showLyricTransliteration,
+                              onTranslationChanged: (value) {
+                                setState(() => _showLyricTranslation = value);
+                                _scheduleDesktopLyricsSync(immediate: true);
+                              },
+                              onTransliterationChanged: (value) {
+                                setState(
+                                  () => _showLyricTransliteration = value,
+                                );
+                                _scheduleDesktopLyricsSync(immediate: true);
+                              },
+                              loadArtistPortraits:
+                                  repository.getArtistPortraits,
+                            ),
+                          )
+                        : const SizedBox.shrink(
+                            key: ValueKey('now-playing-empty'),
+                          ),
+                  ),
+                ),
+              ),
+              if (showNowPlayingPage)
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  right: 0,
+                  child: IgnorePointer(
+                    ignoring: !widget.enableWindowControls,
+                    child: AppWindowCaption(
+                      enabled: widget.enableWindowControls,
+                      transparentOverlay: true,
                     ),
                   ),
-                  if (showNowPlayingPage)
-                    Positioned(
-                      left: 0,
-                      top: 0,
-                      right: 0,
-                      child: IgnorePointer(
-                        ignoring: !widget.enableWindowControls,
-                        child: AppWindowCaption(
-                          enabled: widget.enableWindowControls,
-                          transparentOverlay: true,
-                        ),
-                      ),
-                    ),
-                  AppNoticeHost(notice: _notice),
-                ],
-              ),
-            ),
+                ),
+              AppNoticeHost(notice: _notice),
+            ],
+          ),
+        ),
       ),
     );
   }
