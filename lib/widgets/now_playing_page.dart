@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -197,12 +198,30 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
             child: Padding(
               padding: EdgeInsets.fromLTRB(
                 compact ? 16 : (isNarrow ? 24 : 48),
-                compact ? 12 : 52,
+                compact ? 8 : 52,
                 compact ? 16 : (isNarrow ? 24 : 48),
-                compact ? 12 : 18,
+                compact ? 14 : 18,
               ),
               child: Column(
                 children: [
+                  if (compact)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: [
+                          _SubtleCollapseButton(
+                            onClose: widget.onClose,
+                            compact: true,
+                          ),
+                          const Spacer(),
+                          _PortraitModeButton(
+                            selected: _portraitMode,
+                            available: true,
+                            onPressed: _togglePortraitMode,
+                          ),
+                        ],
+                      ),
+                    ),
                   Expanded(
                     child: song == null
                         ? const _EmptyState()
@@ -257,11 +276,12 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
               ),
             ),
           ),
-          Positioned(
-            left: compact ? 12 : (isNarrow ? 16 : 22),
-            bottom: 17,
-            child: _SubtleCollapseButton(onClose: widget.onClose),
-          ),
+          if (!compact)
+            Positioned(
+              left: isNarrow ? 16 : 22,
+              bottom: 17,
+              child: _SubtleCollapseButton(onClose: widget.onClose),
+            ),
         ],
       ),
     );
@@ -638,9 +658,10 @@ class _PortraitArtwork extends StatelessWidget {
 }
 
 class _SubtleCollapseButton extends StatefulWidget {
-  const _SubtleCollapseButton({required this.onClose});
+  const _SubtleCollapseButton({required this.onClose, this.compact = false});
 
   final VoidCallback onClose;
+  final bool compact;
 
   @override
   State<_SubtleCollapseButton> createState() => _SubtleCollapseButtonState();
@@ -652,6 +673,7 @@ class _SubtleCollapseButtonState extends State<_SubtleCollapseButton> {
   @override
   Widget build(BuildContext context) {
     final isDark = AppColors.isDark;
+    final buttonSize = widget.compact ? 40.0 : 52.0;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
@@ -667,8 +689,8 @@ class _SubtleCollapseButtonState extends State<_SubtleCollapseButton> {
             child: AnimatedContainer(
               duration: AppMotion.normal,
               curve: AppMotion.curve,
-              width: 52,
-              height: 52,
+              width: buttonSize,
+              height: buttonSize,
               decoration: BoxDecoration(
                 color: _hovered
                     ? (isDark
@@ -2052,6 +2074,100 @@ class _PlaybackControls extends StatelessWidget {
     final duration = controller.duration == Duration.zero && currentSong != null
         ? currentSong.duration
         : controller.duration;
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
+    if (isMobile) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          PlaybackProgress(
+            position: controller.position,
+            duration: duration,
+            climaxSegments: song.climaxSegments,
+            onSeek: controller.seekByRatio,
+            showTimes: true,
+          ),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              _NowPlayingActionButton(
+                tooltip: controller.playbackMode.label,
+                icon: _playbackModeIcon(controller.playbackMode),
+                size: 40,
+                onPressed: controller.cyclePlaybackMode,
+              ),
+              _NowPlayingActionButton(
+                tooltip: song.isMv
+                    ? (song.liked ? '取消收藏MV' : '收藏MV')
+                    : (song.liked ? '取消收藏' : '收藏'),
+                icon: song.liked
+                    ? Icons.favorite_rounded
+                    : Icons.favorite_border_rounded,
+                selected: song.liked,
+                size: 40,
+                onPressed: onLike == null ? null : () => onLike!(song),
+              ),
+              _NowPlayingActionButton(
+                tooltip: song.isMv
+                    ? 'MV音源暂不支持加入自建歌单'
+                    : (isAddedToPlaylist ? '歌单管理 (已收录)' : '添加到歌单'),
+                icon: isAddedToPlaylist
+                    ? Icons.playlist_add_check_rounded
+                    : Icons.playlist_add_rounded,
+                selected: isAddedToPlaylist && !song.isMv,
+                selectedColor: AppColors.primary,
+                size: 40,
+                onPressed: (song.isMv || onAddToPlaylist == null)
+                    ? null
+                    : () => onAddToPlaylist!(song),
+              ),
+              PlaybackQualityMenu(
+                controller: playbackQualityController,
+                playerController: controller,
+                compact: true,
+              ),
+              _PortraitModeButton(
+                selected: portraitSelected,
+                available: portraitAvailable,
+                onPressed: onTogglePortrait,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (isFm)
+                _GlassControlButton(
+                  tooltip: '不喜欢',
+                  onPressed: onDislikeFm,
+                  child: const HeartOffIcon(size: 22, strokeWidth: 1.7),
+                )
+              else
+                _GlassControlButton(
+                  tooltip: '上一首',
+                  icon: Icons.skip_previous_rounded,
+                  onPressed: controller.playPrevious,
+                ),
+              const SizedBox(width: 14),
+              _PlayControlButton(
+                isPlaying: controller.isPlaying,
+                preparing: controller.isPreparing,
+                onPressed: controller.togglePlay,
+                size: 58,
+                iconSize: 32,
+              ),
+              const SizedBox(width: 14),
+              _GlassControlButton(
+                tooltip: '下一首',
+                icon: Icons.skip_next_rounded,
+                onPressed: () => controller.playNext(),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 680),
       child: Column(
@@ -2151,14 +2267,16 @@ class _PlaybackControls extends StatelessWidget {
                               playerController: controller,
                               compact: true,
                             ),
-                            _DesktopLyricControlButton(
-                              tooltip: desktopLyricsVisible
-                                  ? '关闭桌面歌词'
-                                  : '打开桌面歌词',
-                              selected: desktopLyricsVisible,
-                              onPressed: () =>
-                                  onDesktopLyricsChanged(!desktopLyricsVisible),
-                            ),
+                            if (Platform.isWindows)
+                              _DesktopLyricControlButton(
+                                tooltip: desktopLyricsVisible
+                                    ? '关闭桌面歌词'
+                                    : '打开桌面歌词',
+                                selected: desktopLyricsVisible,
+                                onPressed: () => onDesktopLyricsChanged(
+                                  !desktopLyricsVisible,
+                                ),
+                              ),
                             _PortraitModeButton(
                               selected: portraitSelected,
                               available: portraitAvailable,
@@ -2250,11 +2368,15 @@ class _PlayControlButton extends StatelessWidget {
     required this.isPlaying,
     required this.preparing,
     required this.onPressed,
+    this.size = 44,
+    this.iconSize = 26,
   });
 
   final bool isPlaying;
   final bool preparing;
   final VoidCallback onPressed;
+  final double size;
+  final double iconSize;
 
   @override
   Widget build(BuildContext context) {
@@ -2269,8 +2391,8 @@ class _PlayControlButton extends StatelessWidget {
             : '播放',
         icon: isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
         onPressed: preparing ? null : onPressed,
-        size: 44,
-        iconSize: 26,
+        size: size,
+        iconSize: iconSize,
         iconColor: AppColors.primary,
         hoverIconColor: AppColors.primary,
         backgroundColor: AppColors.surfaceMuted.withValues(

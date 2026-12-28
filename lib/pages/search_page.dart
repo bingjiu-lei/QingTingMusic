@@ -209,10 +209,13 @@ class _SearchPageState extends State<SearchPage> {
             onTapOutside: (_) => _dismissSuggestionsOverlay(),
             child: _searchField(),
           );
-          final availableHeight =
-              (MediaQuery.sizeOf(context).height - 130).clamp(320.0, 2000.0);
+          final isMobile = MediaQuery.sizeOf(context).width < 600;
+          final availableHeight = (MediaQuery.sizeOf(context).height - 130)
+              .clamp(320.0, 2000.0);
           return Padding(
-            padding: const EdgeInsets.fromLTRB(8, 6, 14, 12),
+            padding: isMobile
+                ? const EdgeInsets.fromLTRB(12, 4, 12, 8)
+                : const EdgeInsets.fromLTRB(8, 6, 14, 12),
             child: AnimatedBuilder(
               animation: widget.controller,
               child: searchField,
@@ -343,7 +346,7 @@ class _SearchPageState extends State<SearchPage> {
       child: TextField(
         controller: _textController,
         focusNode: _focusNode,
-        autofocus: true,
+        autofocus: MediaQuery.sizeOf(context).width >= 600,
         textInputAction: TextInputAction.search,
         onSubmitted: (value) =>
             _triggerSearch(() => widget.controller.search(value)),
@@ -481,29 +484,25 @@ class _SearchPromptShell extends StatelessWidget {
           ? AppShadows.popover
           : (isDark ? null : AppShadows.soft),
       child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(6, 2, 4, 10),
-                child: Row(
-                  children: [
-                    Icon(icon, size: 18, color: AppColors.primary),
-                    const SizedBox(width: 8),
-                    Text(
-                      title,
-                      style: AppTypography.style(
-                        14.5,
-                        750,
-                        color: AppColors.text,
-                      ),
-                    ),
-                  ],
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 2, 4, 10),
+            child: Row(
+              children: [
+                Icon(icon, size: 18, color: AppColors.primary),
+                const SizedBox(width: 8),
+                Text(
+                  title,
+                  style: AppTypography.style(14.5, 750, color: AppColors.text),
                 ),
-              ),
-              child,
-            ],
+              ],
+            ),
           ),
-        );
+          child,
+        ],
+      ),
+    );
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -758,10 +757,13 @@ class _SearchResultsState extends State<_SearchResults> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
     return GlassSurface(
       radius: AppRadius.xl,
       tint: AppGlass.surfaceStrong,
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+      padding: isMobile
+          ? const EdgeInsets.fromLTRB(10, 12, 10, 8)
+          : const EdgeInsets.fromLTRB(16, 14, 16, 12),
       shadows: AppColors.isDark ? null : AppShadows.soft,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -816,25 +818,33 @@ class _SearchResultsState extends State<_SearchResults> {
             ),
           ),
           const SizedBox(height: 10),
-          GlassTabBar(
-            dense: true,
-            tabs: [for (final category in _availableCategories) category.label],
-            selectedIndex: _availableCategories.contains(controller.category)
-                ? _availableCategories.indexOf(controller.category)
-                : 0,
-            onChanged: (index) =>
-                controller.selectCategory(_availableCategories[index]),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: GlassTabBar(
+              dense: true,
+              tabs: [
+                for (final category in _availableCategories) category.label,
+              ],
+              selectedIndex: _availableCategories.contains(controller.category)
+                  ? _availableCategories.indexOf(controller.category)
+                  : 0,
+              onChanged: (index) =>
+                  controller.selectCategory(_availableCategories[index]),
+            ),
           ),
           if (controller.category == SearchCategory.bilibili) ...[
             const SizedBox(height: 8),
-            GlassTabBar(
-              dense: true,
-              tabs: [for (final s in OtherSourceSubCategory.values) s.label],
-              selectedIndex: OtherSourceSubCategory.values.indexOf(
-                controller.otherSource,
-              ),
-              onChanged: (index) => controller.selectOtherSource(
-                OtherSourceSubCategory.values[index],
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: GlassTabBar(
+                dense: true,
+                tabs: [for (final s in OtherSourceSubCategory.values) s.label],
+                selectedIndex: OtherSourceSubCategory.values.indexOf(
+                  controller.otherSource,
+                ),
+                onChanged: (index) => controller.selectOtherSource(
+                  OtherSourceSubCategory.values[index],
+                ),
               ),
             ),
           ],
@@ -1006,9 +1016,8 @@ class _SearchResultsState extends State<_SearchResults> {
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 child: Center(
                   child: TextButton(
-                    onPressed: () => unawaited(
-                      controller.loadMore(manual: true),
-                    ),
+                    onPressed: () =>
+                        unawaited(controller.loadMore(manual: true)),
                     child: Text(controller.loadMoreError!),
                   ),
                 ),

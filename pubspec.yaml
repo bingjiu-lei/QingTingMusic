@@ -45,6 +45,8 @@ dependencies:
   pointycastle: ^4.0.0
   package_info_plus: ^10.2.0
   tray_manager: ^0.5.3
+  path_provider: ^2.1.6
+  just_audio_background: ^0.0.1-beta.17
 dev_dependencies:
   flutter_test:
     sdk: flutter

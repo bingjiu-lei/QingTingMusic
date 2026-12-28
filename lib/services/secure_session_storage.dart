@@ -13,9 +13,19 @@ class SecureSessionStorage {
   static const _cryptProtectUiForbidden = 0x1;
 
   File get _file => AppStorageService.file('session.dat');
+  File get _sandboxFile => AppStorageService.file('session.json');
 
   Future<KugouSession> load() async {
-    if (!Platform.isWindows || !await _file.exists()) {
+    if (!Platform.isWindows) {
+      if (!await _sandboxFile.exists()) return const KugouSession();
+      try {
+        final json = jsonDecode(await _sandboxFile.readAsString());
+        return KugouSession.fromJson((json as Map).cast<String, Object?>());
+      } catch (_) {
+        return const KugouSession();
+      }
+    }
+    if (!await _file.exists()) {
       return const KugouSession();
     }
 
@@ -31,7 +41,12 @@ class SecureSessionStorage {
 
   Future<void> save(KugouSession session) async {
     if (!Platform.isWindows) {
-      throw UnsupportedError('安全会话存储仅支持 Windows');
+      await _sandboxFile.parent.create(recursive: true);
+      await _sandboxFile.writeAsString(
+        jsonEncode(session.toJson()),
+        flush: true,
+      );
+      return;
     }
 
     final plain = Uint8List.fromList(utf8.encode(jsonEncode(session.toJson())));

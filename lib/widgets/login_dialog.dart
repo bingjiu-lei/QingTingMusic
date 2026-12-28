@@ -36,75 +36,87 @@ class _LoginDialogState extends State<LoginDialog> {
   @override
   Widget build(BuildContext context) {
     final isDark = AppColors.isDark;
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
     return AnimatedBuilder(
       animation: widget.controller,
       builder: (context, _) => Dialog(
         backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        insetPadding: EdgeInsets.symmetric(
+          horizontal: isMobile ? 16 : 24,
+          vertical: isMobile ? 20 : 24,
+        ),
         elevation: 0,
-        child: Container(
-          width: 420,
-          decoration: BoxDecoration(
-            color: isDark
-                ? const Color(0xFF161B22).withValues(alpha: 0.96)
-                : Colors.white.withValues(alpha: 0.98),
-            borderRadius: BorderRadius.circular(AppRadius.xxl),
-            border: Border.all(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Container(
+            width: double.infinity,
+            decoration: BoxDecoration(
               color: isDark
-                  ? AppColors.primary.withValues(alpha: 0.15)
-                  : AppColors.border,
-              width: 1,
+                  ? const Color(0xFF161B22).withValues(alpha: 0.96)
+                  : Colors.white.withValues(alpha: 0.98),
+              borderRadius: BorderRadius.circular(AppRadius.xxl),
+              border: Border.all(
+                color: isDark
+                    ? AppColors.primary.withValues(alpha: 0.15)
+                    : AppColors.border,
+                width: 1,
+              ),
+              boxShadow: isDark
+                  ? [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        blurRadius: 36,
+                        offset: const Offset(0, 16),
+                      ),
+                      BoxShadow(
+                        color: AppColors.primary.withValues(alpha: 0.08),
+                        blurRadius: 28,
+                        offset: const Offset(0, -2),
+                      ),
+                    ]
+                  : AppShadows.popover,
             ),
-            boxShadow: isDark
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.45),
-                      blurRadius: 36,
-                      offset: const Offset(0, 16),
-                    ),
-                    BoxShadow(
-                      color: AppColors.primary.withValues(alpha: 0.08),
-                      blurRadius: 28,
-                      offset: const Offset(0, -2),
-                    ),
-                  ]
-                : AppShadows.popover,
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadius.xxl),
-            child: Stack(
-              children: [
-                Positioned(
-                  top: -60,
-                  right: -40,
-                  child: Container(
-                    width: 160,
-                    height: 160,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: [
-                          AppColors.primary.withValues(
-                            alpha: isDark ? 0.10 : 0.06,
-                          ),
-                          Colors.transparent,
-                        ],
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadius.xxl),
+              child: Stack(
+                children: [
+                  Positioned(
+                    top: -60,
+                    right: -40,
+                    child: Container(
+                      width: 160,
+                      height: 160,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            AppColors.primary.withValues(
+                              alpha: isDark ? 0.10 : 0.06,
+                            ),
+                            Colors.transparent,
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _Header(onClose: () => Navigator.of(context).pop()),
-                      const SizedBox(height: 18),
-                      _content(),
-                    ],
+                  SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      isMobile ? 20 : 28,
+                      isMobile ? 20 : 24,
+                      isMobile ? 20 : 28,
+                      isMobile ? 20 : 24,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _Header(onClose: () => Navigator.of(context).pop()),
+                        const SizedBox(height: 18),
+                        _content(),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

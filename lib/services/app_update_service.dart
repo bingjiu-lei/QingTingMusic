@@ -165,7 +165,7 @@ class AppUpdateService {
   File installerFile(AppUpdateInfo update) {
     final directory = AppStorageService.directory('updates');
     return File(
-      '${directory.path}\\QingTingMusic-Setup-v${update.latestVersion}-x64.exe',
+      '${directory.path}${Platform.pathSeparator}QingTingMusic-Setup-v${update.latestVersion}-x64.exe',
     );
   }
 
@@ -204,6 +204,9 @@ class AppUpdateService {
   }
 
   Future<void> install(File installer) async {
+    if (!Platform.isWindows) {
+      throw UnsupportedError('当前平台不支持自动安装桌面更新包');
+    }
     if (!await installer.exists()) {
       throw const FileSystemException('安装包不存在');
     }
@@ -214,7 +217,10 @@ class AppUpdateService {
     if (Platform.isWindows) {
       return Process.start('cmd', ['/c', 'start', '', url]).then((_) {});
     }
-    return Process.start('open', [url]).then((_) {});
+    if (Platform.isMacOS) {
+      return Process.start('open', [url]).then((_) {});
+    }
+    return Future<void>.value();
   }
 
   Map<String, Object?>? _findInstallerAsset(Object? assets) {

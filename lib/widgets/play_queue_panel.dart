@@ -85,21 +85,25 @@ class _PlayQueuePanelState extends State<PlayQueuePanel> {
 
   @override
   Widget build(BuildContext context) {
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
+    final screenHeight = MediaQuery.sizeOf(context).height;
     return AnimatedBuilder(
       animation: widget.controller,
       builder: (context, _) {
         final queue = widget.controller.queue;
         final currentIndex = widget.controller.queueIndex;
         return Container(
-          width: 388,
-          height: double.infinity,
-          margin: const EdgeInsets.only(top: 36, bottom: 104),
+          width: isMobile ? double.infinity : 388,
+          height: isMobile ? screenHeight * 0.68 : double.infinity,
+          margin: isMobile
+              ? EdgeInsets.zero
+              : const EdgeInsets.only(top: 36, bottom: 104),
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: const BorderRadius.horizontal(
-              left: Radius.circular(16),
-            ),
+            borderRadius: isMobile
+                ? const BorderRadius.vertical(top: Radius.circular(20))
+                : const BorderRadius.horizontal(left: Radius.circular(16)),
             border: Border.all(color: AppColors.divider),
             boxShadow: [
               BoxShadow(
@@ -107,99 +111,117 @@ class _PlayQueuePanelState extends State<PlayQueuePanel> {
                   alpha: AppColors.isDark ? 0.25 : 0.08,
                 ),
                 blurRadius: 22,
-                offset: const Offset(-8, 0),
+                offset: isMobile ? const Offset(0, -6) : const Offset(-8, 0),
               ),
             ],
           ),
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 12, 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '播放队列',
-                            style: TextStyle(
-                              color: AppColors.text,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            queue.isEmpty
-                                ? '暂无歌曲'
-                                : '${queue.length} 首 · ${currentIndex < 0 ? 0 : currentIndex + 1}/${queue.length}',
-                            style: TextStyle(
-                              color: AppColors.muted,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
+          child: SafeArea(
+            top: false,
+            bottom: isMobile,
+            child: Column(
+              children: [
+                if (isMobile)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10, bottom: 2),
+                    child: Center(
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: AppColors.divider,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
                       ),
                     ),
-                    AppIconButton.ghost(
-                      tooltip: '清空队列',
-                      icon: Icons.delete_outline_rounded,
-                      onPressed: queue.isEmpty
-                          ? null
-                          : widget.controller.clearQueue,
-                      size: 36,
-                      iconSize: 18,
-                      hoverIconColor: AppColors.danger,
-                      shadowColor: AppColors.danger,
-                    ),
-                    const SizedBox(width: 4),
-                    AppIconButton.ghost(
-                      tooltip: '关闭',
-                      icon: Icons.close_rounded,
-                      onPressed: widget.onClose,
-                      size: 36,
-                      iconSize: 18,
-                    ),
-                  ],
+                  ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(20, isMobile ? 10 : 18, 12, 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '播放队列',
+                              style: TextStyle(
+                                color: AppColors.text,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            Text(
+                              queue.isEmpty
+                                  ? '暂无歌曲'
+                                  : '${queue.length} 首 · ${currentIndex < 0 ? 0 : currentIndex + 1}/${queue.length}',
+                              style: TextStyle(
+                                color: AppColors.muted,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      AppIconButton.ghost(
+                        tooltip: '清空队列',
+                        icon: Icons.delete_outline_rounded,
+                        onPressed: queue.isEmpty
+                            ? null
+                            : widget.controller.clearQueue,
+                        size: 36,
+                        iconSize: 18,
+                        hoverIconColor: AppColors.danger,
+                        shadowColor: AppColors.danger,
+                      ),
+                      const SizedBox(width: 4),
+                      AppIconButton.ghost(
+                        tooltip: '关闭',
+                        icon: Icons.close_rounded,
+                        onPressed: widget.onClose,
+                        size: 36,
+                        iconSize: 18,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              Divider(height: 1, color: AppColors.divider),
-              Expanded(
-                child: queue.isEmpty
-                    ? Center(
-                        child: Text(
-                          '双击歌曲后会替换为当前列表',
-                          style: TextStyle(color: AppColors.faint),
-                        ),
-                      )
-                    : SmoothMouseScroll(
-                        controller: _scrollController,
-                        child: ListView.builder(
+                Divider(height: 1, color: AppColors.divider),
+                Expanded(
+                  child: queue.isEmpty
+                      ? Center(
+                          child: Text(
+                            isMobile ? '点击歌曲开始播放' : '双击歌曲后会替换为当前列表',
+                            style: TextStyle(color: AppColors.faint),
+                          ),
+                        )
+                      : SmoothMouseScroll(
                           controller: _scrollController,
-                          physics: const ClampingScrollPhysics(),
-                          itemExtent: _itemExtent,
-                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
-                          itemCount: queue.length,
-                          itemBuilder: (context, index) {
-                            final song = queue[index];
-                            final current =
-                                widget.controller.currentSong?.id == song.id;
-                            return _QueueTile(
-                              song: song,
-                              index: index,
-                              current: current,
-                              playing: current && widget.controller.isPlaying,
-                              onPlay: () =>
-                                  widget.controller.playQueueSong(song),
-                              onRemove: () =>
-                                  widget.controller.removeFromQueue(song),
-                            );
-                          },
+                          child: ListView.builder(
+                            controller: _scrollController,
+                            physics: const ClampingScrollPhysics(),
+                            itemExtent: _itemExtent,
+                            padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
+                            itemCount: queue.length,
+                            itemBuilder: (context, index) {
+                              final song = queue[index];
+                              final current =
+                                  widget.controller.currentSong?.id == song.id;
+                              return _QueueTile(
+                                song: song,
+                                index: index,
+                                current: current,
+                                playing: current && widget.controller.isPlaying,
+                                onPlay: () =>
+                                    widget.controller.playQueueSong(song),
+                                onRemove: () =>
+                                    widget.controller.removeFromQueue(song),
+                              );
+                            },
+                          ),
                         ),
-                      ),
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -233,6 +255,7 @@ class _QueueTileState extends State<_QueueTile> {
 
   @override
   Widget build(BuildContext context) {
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
@@ -307,14 +330,14 @@ class _QueueTileState extends State<_QueueTile> {
                   style: TextStyle(color: AppColors.faint, fontSize: 11),
                 ),
                 AnimatedOpacity(
-                  opacity: _hovered ? 1 : 0,
+                  opacity: (isMobile || _hovered) ? 1 : 0,
                   duration: const Duration(milliseconds: 120),
                   child: AppIconButton.ghost(
                     tooltip: '移出队列',
                     icon: Icons.close_rounded,
                     onPressed: widget.onRemove,
-                    size: 28,
-                    iconSize: 15,
+                    size: isMobile ? 32 : 28,
+                    iconSize: isMobile ? 17 : 15,
                     hoverIconColor: AppColors.danger,
                     shadowColor: AppColors.danger,
                   ),

@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:win32/win32.dart';
+import 'package:flutter/services.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
+import 'package:win32/win32.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
@@ -15,10 +17,26 @@ import 'services/single_instance_service.dart';
 Future<void> main() async {
   HttpOverrides.global = AppHttpOverrides();
   WidgetsFlutterBinding.ensureInitialized();
-  JustAudioMediaKit.title = '晴听音乐';
-  JustAudioMediaKit.ensureInitialized(windows: true, linux: false);
+  if (Platform.isWindows) {
+    JustAudioMediaKit.title = '晴听音乐';
+    JustAudioMediaKit.ensureInitialized(windows: true, linux: false);
+  }
   await AppStorageService.initialize();
   CrashLogService.install();
+  if (Platform.isAndroid) {
+    await JustAudioBackground.init(
+      androidNotificationChannelId: 'com.qingting.music.channel.audio',
+      androidNotificationChannelName: '晴听音乐播放控制',
+      androidNotificationOngoing: true,
+    );
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setSystemUIOverlayStyle(
+      const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        systemNavigationBarColor: Colors.transparent,
+      ),
+    );
+  }
   if (Platform.isWindows) {
     await windowManager.ensureInitialized();
     final singleInstance = SingleInstanceService(

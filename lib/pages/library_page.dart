@@ -103,14 +103,64 @@ class _LibraryPageState extends State<LibraryPage> {
 
   @override
   Widget build(BuildContext context) {
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
+    final headerActions = _currentSectionSongs == null
+        ? null
+        : SongHeaderActions(
+            songs: _currentSectionSongs!,
+            showPlayAll: false,
+            onPlayAll: _currentSectionSongs!.isEmpty
+                ? null
+                : () => widget.onPlayAll(_currentSectionSongs!),
+            filterController: _filterController,
+            filterFocusNode: _filterFocusNode,
+            filterExpanded: _filterExpanded,
+            hasFilter: _filterText.trim().isNotEmpty,
+            onExpandFilter: () {
+              setState(() => _filterExpanded = true);
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _filterFocusNode.requestFocus();
+              });
+            },
+            onChangedFilter: (val) => setState(() => _filterText = val),
+            onClearFilter: () {
+              _filterController.clear();
+              setState(() {
+                _filterText = '';
+                _filterExpanded = false;
+              });
+              _filterFocusNode.unfocus();
+            },
+            reversed: _reversed,
+            onToggleSort: () => setState(() => _reversed = !_reversed),
+            onRefresh:
+                tabs[_safeSelectedTab].$2 == LibrarySection.cloud ||
+                    tabs[_safeSelectedTab].$2 == LibrarySection.songs ||
+                    tabs[_safeSelectedTab].$2 == LibrarySection.mv ||
+                    tabs[_safeSelectedTab].$2 == LibrarySection.bilibili
+                ? () => widget.controller.ensureLoaded(
+                    tabs[_safeSelectedTab].$2,
+                    refresh: true,
+                  )
+                : null,
+            isRefreshing: widget.controller.isLoading(
+              tabs[_safeSelectedTab].$2,
+            ),
+          );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 6, 14, 12),
+      padding: isMobile
+          ? const EdgeInsets.fromLTRB(12, 4, 12, 8)
+          : const EdgeInsets.fromLTRB(8, 6, 14, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           MouseRegion(
-            onEnter: (_) => setState(() => _headerHovered = true),
-            onExit: (_) => setState(() => _headerHovered = false),
+            onEnter: isMobile
+                ? null
+                : (_) => setState(() => _headerHovered = true),
+            onExit: isMobile
+                ? null
+                : (_) => setState(() => _headerHovered = false),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -118,7 +168,7 @@ class _LibraryPageState extends State<LibraryPage> {
                   '我的音乐',
                   style: TextStyle(
                     color: AppColors.text,
-                    fontSize: 25,
+                    fontSize: isMobile ? 22 : 25,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -126,11 +176,11 @@ class _LibraryPageState extends State<LibraryPage> {
                     _currentSectionSongs!.isNotEmpty) ...[
                   const SizedBox(width: 14),
                   AnimatedOpacity(
-                    opacity: _headerHovered ? 1.0 : 0.0,
+                    opacity: (isMobile || _headerHovered) ? 1.0 : 0.0,
                     duration: const Duration(milliseconds: 180),
                     curve: Curves.easeOut,
                     child: IgnorePointer(
-                      ignoring: !_headerHovered,
+                      ignoring: !isMobile && !_headerHovered,
                       child: PlayAllHeaderButton(
                         onTap: () => widget.onPlayAll(_currentSectionSongs!),
                         songCount: _currentSectionSongs!.length,
@@ -141,75 +191,55 @@ class _LibraryPageState extends State<LibraryPage> {
               ],
             ),
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: GlassTabBar(
-                    tabs: [for (final tab in tabs) tab.$1],
-                    selectedIndex: _safeSelectedTab,
-                    onChanged: (index) {
-                      widget.onTabChanged(index);
-                      widget.controller.ensureLoaded(tabs[index].$2);
-                    },
-                    onReselect: (index) {
-                      widget.controller.ensureLoaded(
-                        tabs[index].$2,
-                        refresh: true,
-                      );
-                    },
-                  ),
-                ),
+          SizedBox(height: isMobile ? 8 : 12),
+          if (isMobile) ...[
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: GlassTabBar(
+                tabs: [for (final tab in tabs) tab.$1],
+                selectedIndex: _safeSelectedTab,
+                onChanged: (index) {
+                  widget.onTabChanged(index);
+                  widget.controller.ensureLoaded(tabs[index].$2);
+                },
+                onReselect: (index) {
+                  widget.controller.ensureLoaded(tabs[index].$2, refresh: true);
+                },
               ),
-              if (_currentSectionSongs != null) ...[
-                const SizedBox(width: 12),
-                SongHeaderActions(
-                  songs: _currentSectionSongs!,
-                  showPlayAll: false,
-                  onPlayAll: _currentSectionSongs!.isEmpty
-                      ? null
-                      : () => widget.onPlayAll(_currentSectionSongs!),
-                  filterController: _filterController,
-                  filterFocusNode: _filterFocusNode,
-                  filterExpanded: _filterExpanded,
-                  hasFilter: _filterText.trim().isNotEmpty,
-                  onExpandFilter: () {
-                    setState(() => _filterExpanded = true);
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted) _filterFocusNode.requestFocus();
-                    });
-                  },
-                  onChangedFilter: (val) => setState(() => _filterText = val),
-                  onClearFilter: () {
-                    _filterController.clear();
-                    setState(() {
-                      _filterText = '';
-                      _filterExpanded = false;
-                    });
-                    _filterFocusNode.unfocus();
-                  },
-                  reversed: _reversed,
-                  onToggleSort: () => setState(() => _reversed = !_reversed),
-                  onRefresh:
-                      tabs[_safeSelectedTab].$2 == LibrarySection.cloud ||
-                          tabs[_safeSelectedTab].$2 == LibrarySection.songs ||
-                          tabs[_safeSelectedTab].$2 == LibrarySection.mv ||
-                          tabs[_safeSelectedTab].$2 == LibrarySection.bilibili
-                      ? () => widget.controller.ensureLoaded(
-                          tabs[_safeSelectedTab].$2,
+            ),
+            if (headerActions != null) ...[
+              const SizedBox(height: 8),
+              Align(alignment: Alignment.centerRight, child: headerActions),
+            ],
+          ] else
+            Row(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: GlassTabBar(
+                      tabs: [for (final tab in tabs) tab.$1],
+                      selectedIndex: _safeSelectedTab,
+                      onChanged: (index) {
+                        widget.onTabChanged(index);
+                        widget.controller.ensureLoaded(tabs[index].$2);
+                      },
+                      onReselect: (index) {
+                        widget.controller.ensureLoaded(
+                          tabs[index].$2,
                           refresh: true,
-                        )
-                      : null,
-                  isRefreshing: widget.controller.isLoading(
-                    tabs[_safeSelectedTab].$2,
+                        );
+                      },
+                    ),
                   ),
                 ),
+                if (headerActions != null) ...[
+                  const SizedBox(width: 12),
+                  headerActions,
+                ],
               ],
-            ],
-          ),
-          const SizedBox(height: 16),
+            ),
+          SizedBox(height: isMobile ? 10 : 16),
           Expanded(child: ClipRect(child: _content())),
         ],
       ),
@@ -490,36 +520,39 @@ class _PlaylistSectionTitleState extends State<_PlaylistSectionTitle> {
   }
 
   @override
-  Widget build(BuildContext context) => MouseRegion(
-    onEnter: (_) => _show(),
-    onExit: (_) => _scheduleHide(),
-    child: Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        children: [
-          Text(
-            widget.text,
-            style: AppTypography.style(17, 700, color: AppColors.text),
-          ),
-          const SizedBox(width: 8),
-          IgnorePointer(
-            ignoring: !_visible,
-            child: AnimatedOpacity(
-              opacity: _visible ? 1 : 0,
-              duration: AppMotion.fast,
-              child: AppIconButton.filled(
-                tooltip: '新建歌单',
-                icon: Icons.add_rounded,
-                size: 26,
-                iconSize: 17,
-                onPressed: widget.onCreate,
+  Widget build(BuildContext context) {
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
+    return MouseRegion(
+      onEnter: isMobile ? null : (_) => _show(),
+      onExit: isMobile ? null : (_) => _scheduleHide(),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Row(
+          children: [
+            Text(
+              widget.text,
+              style: AppTypography.style(17, 700, color: AppColors.text),
+            ),
+            const SizedBox(width: 8),
+            IgnorePointer(
+              ignoring: !isMobile && !_visible,
+              child: AnimatedOpacity(
+                opacity: (isMobile || _visible) ? 1 : 0,
+                duration: AppMotion.fast,
+                child: AppIconButton.filled(
+                  tooltip: '新建歌单',
+                  icon: Icons.add_rounded,
+                  size: 26,
+                  iconSize: 17,
+                  onPressed: widget.onCreate,
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _PlaylistSliver extends StatelessWidget {

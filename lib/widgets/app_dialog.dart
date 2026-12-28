@@ -34,10 +34,14 @@ class AppDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = AppColors.isDark;
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
 
     return Dialog(
       backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 16 : 24,
+        vertical: isMobile ? 20 : 24,
+      ),
       elevation: 0,
       child: Container(
         constraints: BoxConstraints(

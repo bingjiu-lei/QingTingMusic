@@ -10,7 +10,7 @@ class RecentSongsService {
   File get _file => AppStorageService.file('recent-songs.json');
 
   Future<List<Song>> load() async {
-    if (Platform.isWindows && await _file.exists()) {
+    if (await _file.exists()) {
       try {
         final values = jsonDecode(await _file.readAsString());
         if (values is List) {

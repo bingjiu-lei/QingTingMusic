@@ -123,6 +123,7 @@ class _SongPanelState extends State<SongPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
     final itemExtent = widget.compactRows ? 59.0 : 67.0;
     final visibleSongs = _visibleSongs;
     final hasFilter = widget.filterText.trim().isNotEmpty;
@@ -131,7 +132,9 @@ class _SongPanelState extends State<SongPanel> {
       radius: AppRadius.xl,
       tint: AppColors.surface.withValues(alpha: AppColors.isDark ? 0.72 : 0.80),
       shadows: AppColors.isDark ? null : AppShadows.soft,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      padding: isMobile
+          ? const EdgeInsets.fromLTRB(6, 8, 6, 8)
+          : const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: widget.songs.isEmpty
           ? Center(
               child: Text(

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:path_provider/path_provider.dart';
+
 class AppStorageService {
   static Directory? _overrideDirectory;
   static Directory? _resolvedDirectory;
@@ -11,10 +13,11 @@ class AppStorageService {
     return _resolvedDirectory ?? _preferredDirectory();
   }
 
-  static File file(String name) => File('${dataDirectory.path}\\$name');
+  static File file(String name) =>
+      File('${dataDirectory.path}${Platform.pathSeparator}$name');
 
   static Directory directory(String name) =>
-      Directory('${dataDirectory.path}\\$name');
+      Directory('${dataDirectory.path}${Platform.pathSeparator}$name');
 
   static void overrideForTesting(Directory? directory) {
     _overrideDirectory = directory;
@@ -22,13 +25,22 @@ class AppStorageService {
 
   static Future<void> initialize() async {
     if (_overrideDirectory == null) {
+      if (!Platform.isWindows) {
+        final supportDir = await getApplicationSupportDirectory();
+        final appDataDir = Directory(
+          '${supportDir.path}${Platform.pathSeparator}userdata',
+        );
+        await appDataDir.create(recursive: true);
+        _resolvedDirectory = appDataDir;
+        return;
+      }
       final preferred = _preferredDirectory();
       try {
         await preferred.create(recursive: true);
         _resolvedDirectory = preferred;
       } catch (_) {
         final fallback = Directory(
-          '${File(Platform.resolvedExecutable).parent.path}\\userdata',
+          '${File(Platform.resolvedExecutable).parent.path}${Platform.pathSeparator}userdata',
         );
         await fallback.create(recursive: true);
         _resolvedDirectory = fallback;
@@ -53,7 +65,9 @@ class AppStorageService {
   static Directory _preferredDirectory() {
     final executableDirectory = File(Platform.resolvedExecutable).parent;
     if (!Platform.isWindows) {
-      return Directory('${executableDirectory.path}\\userdata');
+      return Directory(
+        '${executableDirectory.path}${Platform.pathSeparator}userdata',
+      );
     }
 
     final systemDrive = (Platform.environment['SystemDrive'] ?? 'C:')
@@ -73,7 +87,9 @@ class AppStorageService {
       await for (final entity in source.list(recursive: true)) {
         if (entity is! File) continue;
         final relativePath = entity.path.substring(source.path.length + 1);
-        final target = File('${dataDirectory.path}\\$relativePath');
+        final target = File(
+          '${dataDirectory.path}${Platform.pathSeparator}$relativePath',
+        );
         if (!await target.exists()) {
           await target.parent.create(recursive: true);
           await entity.copy(target.path);

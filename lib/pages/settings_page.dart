@@ -158,17 +158,18 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _openProjectHome() async {
-    try {
-      await Process.start('rundll32', [
-        'url.dll,FileProtocolHandler',
-        _projectUrl,
-      ], mode: ProcessStartMode.detached);
-    } catch (_) {
-      if (!mounted) return;
-      await Clipboard.setData(const ClipboardData(text: _projectUrl));
-      if (!mounted) return;
-      _showSnack('项目地址已复制');
+    if (Platform.isWindows) {
+      try {
+        await Process.start('rundll32', [
+          'url.dll,FileProtocolHandler',
+          _projectUrl,
+        ], mode: ProcessStartMode.detached);
+        return;
+      } catch (_) {}
     }
+    await Clipboard.setData(const ClipboardData(text: _projectUrl));
+    if (!mounted) return;
+    _showSnack('项目地址已复制');
   }
 
   Future<void> _loadCacheState() async {
@@ -594,15 +595,32 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
     return AnimatedBuilder(
       animation: widget.themeController,
       builder: (context, _) => Padding(
-        padding: const EdgeInsets.fromLTRB(8, 6, 14, 12),
+        padding: isMobile
+            ? const EdgeInsets.fromLTRB(12, 4, 12, 8)
+            : const EdgeInsets.fromLTRB(8, 6, 14, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            PageHeader(title: '设置', subtitle: '调整晴听音乐的使用偏好'),
-            const SizedBox(height: 22),
+            if (!isMobile) ...[
+              PageHeader(title: '设置', subtitle: '调整晴听音乐的使用偏好'),
+              const SizedBox(height: 22),
+            ] else ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 2, 4, 10),
+                child: Text(
+                  '设置',
+                  style: TextStyle(
+                    color: AppColors.text,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
             Expanded(
               child: Container(
                 width: double.infinity,
@@ -618,9 +636,9 @@ class _SettingsPageState extends State<SettingsPage> {
                   borderRadius: BorderRadius.circular(AppRadius.xl),
                   child: AppScrollbar(
                     child: SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 24,
-                        vertical: 24,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isMobile ? 16 : 24,
+                        vertical: isMobile ? 16 : 24,
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -659,28 +677,32 @@ class _SettingsPageState extends State<SettingsPage> {
                             onChanged:
                                 widget.onPreferCloudSourceChanged ?? (_) {},
                           ),
-                          Divider(
-                            height: 32,
-                            color: AppColors.divider.withValues(alpha: 0.72),
-                          ),
-                          _SettingSwitchRow(
-                            icon: Icons.web_asset_rounded,
-                            title: '关闭后隐藏到托盘',
-                            subtitle: '关闭窗口时继续后台播放，可在托盘退出应用',
-                            value: widget.closeToTray,
-                            onChanged: widget.onCloseToTrayChanged,
-                          ),
-                          Divider(
-                            height: 32,
-                            color: AppColors.divider.withValues(alpha: 0.72),
-                          ),
-                          _SettingSwitchRow(
-                            icon: Icons.view_sidebar_rounded,
-                            title: '展开侧边栏',
-                            subtitle: '点击侧边分割线，即可切换侧边栏的展开状态',
-                            value: widget.sidebarExpanded,
-                            onChanged: widget.onSidebarExpandedChanged,
-                          ),
+                          if (Platform.isWindows) ...[
+                            Divider(
+                              height: 32,
+                              color: AppColors.divider.withValues(alpha: 0.72),
+                            ),
+                            _SettingSwitchRow(
+                              icon: Icons.web_asset_rounded,
+                              title: '关闭后隐藏到托盘',
+                              subtitle: '关闭窗口时继续后台播放，可在托盘退出应用',
+                              value: widget.closeToTray,
+                              onChanged: widget.onCloseToTrayChanged,
+                            ),
+                          ],
+                          if (!isMobile) ...[
+                            Divider(
+                              height: 32,
+                              color: AppColors.divider.withValues(alpha: 0.72),
+                            ),
+                            _SettingSwitchRow(
+                              icon: Icons.view_sidebar_rounded,
+                              title: '展开侧边栏',
+                              subtitle: '点击侧边分割线，即可切换侧边栏的展开状态',
+                              value: widget.sidebarExpanded,
+                              onChanged: widget.onSidebarExpandedChanged,
+                            ),
+                          ],
                           Divider(
                             height: 32,
                             color: AppColors.divider.withValues(alpha: 0.72),
@@ -1487,11 +1509,12 @@ class _UpdateSection extends StatelessWidget {
                 label: '声明',
                 onPressed: onLegalTap,
               ),
-              _SettingsButton(
-                icon: Icons.keyboard_outlined,
-                label: '快捷键',
-                onPressed: onShortcutsTap,
-              ),
+              if (Platform.isWindows)
+                _SettingsButton(
+                  icon: Icons.keyboard_outlined,
+                  label: '快捷键',
+                  onPressed: onShortcutsTap,
+                ),
             ],
           ),
         ),

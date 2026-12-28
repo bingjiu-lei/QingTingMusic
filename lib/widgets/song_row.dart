@@ -83,24 +83,193 @@ class _SongRowState extends State<SongRow> with TickerProviderStateMixin {
     super.dispose();
   }
 
+  void _showMobileActions(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: AppColors.divider,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  AlbumArt(
+                    size: 42,
+                    imageUrl: widget.song.coverUrl,
+                    emphasized: widget.isCurrent,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.song.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppColors.text,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          widget.song.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Divider(height: 1, color: AppColors.divider),
+              const SizedBox(height: 4),
+              if (widget.onLike != null)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                  leading: Icon(
+                    widget.song.liked
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
+                    color: widget.song.liked
+                        ? AppColors.favorite
+                        : AppColors.text,
+                  ),
+                  title: Text(
+                    widget.song.isMv
+                        ? (widget.song.liked ? '取消收藏MV' : '收藏MV')
+                        : (widget.song.liked ? '取消收藏' : '收藏'),
+                  ),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    widget.onLike?.call();
+                  },
+                ),
+              if (widget.onAddToPlaylist != null &&
+                  widget.song.canAddToPlaylist)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                  leading: Icon(
+                    Icons.playlist_add_rounded,
+                    color: AppColors.text,
+                  ),
+                  title: const Text('添加到歌单'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    widget.onAddToPlaylist?.call();
+                  },
+                ),
+              if (widget.onArtist != null || widget.onArtistLink != null)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                  leading: Icon(
+                    Icons.person_outline_rounded,
+                    color: AppColors.text,
+                  ),
+                  title: const Text('查看歌手'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    if (widget.onArtist != null) {
+                      widget.onArtist!.call();
+                    } else if (widget.onArtistLink != null &&
+                        widget.song.artists.isNotEmpty) {
+                      widget.onArtistLink!(widget.song.artists.first);
+                    }
+                  },
+                ),
+              if (widget.onAlbum != null &&
+                  widget.song.album.trim().isNotEmpty &&
+                  widget.song.album.trim() != '未知专辑')
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                  leading: Icon(Icons.album_outlined, color: AppColors.text),
+                  title: Text('查看专辑：${widget.song.album}'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    widget.onAlbum?.call();
+                  },
+                ),
+              if (widget.onRemoveFromPlaylist != null)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                  leading: Icon(
+                    Icons.delete_outline_rounded,
+                    color: AppColors.danger,
+                  ),
+                  title: Text(
+                    widget.removeTooltip,
+                    style: TextStyle(color: AppColors.danger),
+                  ),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    widget.onRemoveFromPlaylist?.call();
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final active = widget.isCurrent;
-    final height = widget.compact ? 58.0 : 66.0;
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
+    final height = isMobile
+        ? (widget.compact ? 58.0 : 64.0)
+        : (widget.compact ? 58.0 : 66.0);
+    final hasMobileActions =
+        (widget.onAddToPlaylist != null && widget.song.canAddToPlaylist) ||
+        widget.onRemoveFromPlaylist != null ||
+        widget.onArtist != null ||
+        widget.onArtistLink != null ||
+        (widget.onAlbum != null &&
+            widget.song.album.trim().isNotEmpty &&
+            widget.song.album.trim() != '未知专辑');
 
     final isDark = AppColors.isDark;
 
     return MouseRegion(
       cursor: SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
+      onEnter: isMobile ? null : (_) => setState(() => _hovered = true),
+      onExit: isMobile ? null : (_) => setState(() => _hovered = false),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onDoubleTap: widget.onPlay,
+        onTap: isMobile ? widget.onPlay : null,
+        onDoubleTap: isMobile ? null : widget.onPlay,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1.5),
+          padding: EdgeInsets.symmetric(
+            horizontal: isMobile ? 4 : 10,
+            vertical: 1.5,
+          ),
           child: AnimatedScale(
-            scale: _hovered ? 1.01 : 1.0,
+            scale: (!isMobile && _hovered) ? 1.01 : 1.0,
             duration: AppMotion.fast,
             curve: AppMotion.curve,
             child: AnimatedContainer(
@@ -126,51 +295,52 @@ class _SongRowState extends State<SongRow> with TickerProviderStateMixin {
               ),
               child: Row(
                 children: [
-                  SizedBox(
-                    width: 42,
-                    child: Center(
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 120),
-                        child: _hovered
-                            ? AppIconButton.ghost(
-                                key: const ValueKey('row-play'),
-                                tooltip: active && widget.isPlaying
-                                    ? '暂停'
-                                    : '播放这首歌',
-                                onPressed: widget.onPlay,
-                                icon: active && widget.isPlaying
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
-                                size: 32,
-                                iconSize: 20,
-                                iconColor: AppColors.primary,
-                                hoverIconColor: AppColors.primary,
-                                shadowColor: AppColors.primary,
-                                scaleFactor: 1.10,
-                              )
-                            : active
-                            ? AnimatedBuilder(
-                                animation: _playbackController,
-                                key: const ValueKey('row-eq'),
-                                builder: (context, _) => _PlaybackBars(
-                                  isPlaying: widget.isPlaying,
-                                  progress: _playbackController.value,
+                  if (!isMobile)
+                    SizedBox(
+                      width: 42,
+                      child: Center(
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 120),
+                          child: _hovered
+                              ? AppIconButton.ghost(
+                                  key: const ValueKey('row-play'),
+                                  tooltip: active && widget.isPlaying
+                                      ? '暂停'
+                                      : '播放这首歌',
+                                  onPressed: widget.onPlay,
+                                  icon: active && widget.isPlaying
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                  size: 32,
+                                  iconSize: 20,
+                                  iconColor: AppColors.primary,
+                                  hoverIconColor: AppColors.primary,
+                                  shadowColor: AppColors.primary,
+                                  scaleFactor: 1.10,
+                                )
+                              : active
+                              ? AnimatedBuilder(
+                                  animation: _playbackController,
+                                  key: const ValueKey('row-eq'),
+                                  builder: (context, _) => _PlaybackBars(
+                                    isPlaying: widget.isPlaying,
+                                    progress: _playbackController.value,
+                                  ),
+                                )
+                              : Text(
+                                  '${widget.index + 1}'.padLeft(2, '0'),
+                                  key: const ValueKey('row-index'),
+                                  style: TextStyle(
+                                    color: AppColors.faint,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w400,
+                                  ),
                                 ),
-                              )
-                            : Text(
-                                '${widget.index + 1}'.padLeft(2, '0'),
-                                key: const ValueKey('row-index'),
-                                style: TextStyle(
-                                  color: AppColors.faint,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w400,
-                                ),
-                              ),
+                        ),
                       ),
                     ),
-                  ),
                   AlbumArt(
-                    size: widget.compact ? 38 : 44,
+                    size: isMobile ? 42 : (widget.compact ? 38 : 44),
                     emphasized: active,
                     imageUrl: widget.song.coverUrl,
                   ),
@@ -181,30 +351,46 @@ class _SongRowState extends State<SongRow> with TickerProviderStateMixin {
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          widget.song.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: active
-                                ? AppColors.primaryPressed
-                                : AppColors.text,
-                            fontWeight: active
-                                ? FontWeight.w700
-                                : FontWeight.w600,
-                            fontSize: 14,
-                          ),
+                        Row(
+                          children: [
+                            if (isMobile && active) ...[
+                              AnimatedBuilder(
+                                animation: _playbackController,
+                                builder: (context, _) => _PlaybackBars(
+                                  isPlaying: widget.isPlaying,
+                                  progress: _playbackController.value,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            Expanded(
+                              child: Text(
+                                widget.song.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: active
+                                      ? AppColors.primaryPressed
+                                      : AppColors.text,
+                                  fontWeight: active
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 3),
                         SongArtistLine(
                           song: widget.song,
-                          onArtist: widget.onArtist,
-                          onArtistLink: widget.onArtistLink,
+                          onArtist: isMobile ? null : widget.onArtist,
+                          onArtistLink: isMobile ? null : widget.onArtistLink,
                         ),
                       ],
                     ),
                   ),
-                  if (widget.showAlbum)
+                  if (widget.showAlbum && !isMobile)
                     Expanded(
                       child: Builder(
                         builder: (context) {
@@ -258,7 +444,8 @@ class _SongRowState extends State<SongRow> with TickerProviderStateMixin {
                         shadowColor: AppColors.favorite,
                       ),
                     ),
-                  if (widget.onAddToPlaylist != null &&
+                  if (!isMobile &&
+                      widget.onAddToPlaylist != null &&
                       widget.song.canAddToPlaylist)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -280,7 +467,7 @@ class _SongRowState extends State<SongRow> with TickerProviderStateMixin {
                         ),
                       ),
                     ),
-                  if (widget.onRemoveFromPlaylist != null)
+                  if (!isMobile && widget.onRemoveFromPlaylist != null)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 2),
                       child: IgnorePointer(
@@ -301,12 +488,23 @@ class _SongRowState extends State<SongRow> with TickerProviderStateMixin {
                         ),
                       ),
                     ),
-                  const SizedBox(width: 8),
-                  Text(
-                    formatDuration(widget.song.duration),
-                    style: AppTypography.timeCode(12, color: AppColors.muted),
-                  ),
-                  const SizedBox(width: 8),
+                  if (isMobile && hasMobileActions)
+                    AppIconButton.ghost(
+                      tooltip: '更多操作',
+                      onPressed: () => _showMobileActions(context),
+                      icon: Icons.more_vert_rounded,
+                      size: 36,
+                      iconSize: 19,
+                      iconColor: AppColors.muted,
+                    ),
+                  if (!isMobile) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      formatDuration(widget.song.duration),
+                      style: AppTypography.timeCode(12, color: AppColors.muted),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                 ],
               ),
             ),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 
 import '../models/song.dart';
 import 'app_storage_service.dart';
@@ -92,7 +93,7 @@ class AudioPlayerService {
 
     final cacheFile = await _readableCachedFile(song, uri);
     if (cacheFile != null && !_shouldSkipLocalPlayback(song)) {
-      if (await _playLocal(player, cacheFile, generation)) {
+      if (await _playLocal(player, song, cacheFile, generation)) {
         await _touch(cacheFile);
         unawaited(_cacheManagementService.trimToLimit());
         _technicalNotices.add('已使用本地缓存');
@@ -105,17 +106,28 @@ class AudioPlayerService {
       _skipLocalPlayback(song);
     }
 
-    await _openUri(player, uri, generation, headers: _buildHeaders(song, uri));
+    await _openUri(
+      player,
+      song,
+      uri,
+      generation,
+      headers: _buildHeaders(song, uri),
+    );
     unawaited(_cacheInBackground(song, uri));
   }
 
   /// Starts playback from a cached local file. Only blocks for setAudioSource
   /// (fast for a local file); the play retry and failure watch happen off the
   /// critical path so the caller resumes immediately.
-  Future<bool> _playLocal(AudioPlayer player, File file, int generation) async {
+  Future<bool> _playLocal(
+    AudioPlayer player,
+    Song song,
+    File file,
+    int generation,
+  ) async {
     try {
       _openedDuration = await player.setAudioSource(
-        AudioSource.uri(Uri.file(file.path)),
+        AudioSource.uri(Uri.file(file.path), tag: _mediaTagFor(song)),
       );
       if (generation != _openGeneration || _userPaused) return false;
       unawaited(player.play());
@@ -177,6 +189,7 @@ class AudioPlayerService {
     _technicalNotices.add('本地缓存不可用，已切换在线播放');
     await _openUri(
       player,
+      song,
       onlineUri,
       generation,
       headers: _buildHeaders(song, onlineUri),
@@ -204,6 +217,7 @@ class AudioPlayerService {
 
   Future<void> _openUri(
     AudioPlayer player,
+    Song song,
     Uri uri,
     int generation, {
     Map<String, String>? headers,
@@ -230,7 +244,9 @@ class AudioPlayerService {
         if (generation != _openGeneration || _userPaused) return;
 
         _openedDuration = await player
-            .setAudioSource(AudioSource.uri(uri, headers: headers))
+            .setAudioSource(
+              AudioSource.uri(uri, headers: headers, tag: _mediaTagFor(song)),
+            )
             .timeout(_networkOpenTimeout);
 
         if (generation != _openGeneration || _userPaused) return;
@@ -322,6 +338,21 @@ class AudioPlayerService {
     return await _isReadableAudio(file) ? file : null;
   }
 
+  Object? _mediaTagFor(Song song) {
+    if (!Platform.isAndroid) return null;
+    final rawCover = song.coverUrl?.trim();
+    return MediaItem(
+      id: song.id,
+      title: song.title,
+      artist: song.artist,
+      album: song.album.isNotEmpty ? song.album : null,
+      duration: song.duration > Duration.zero ? song.duration : null,
+      artUri: rawCover != null && rawCover.isNotEmpty
+          ? Uri.tryParse(rawCover)
+          : null,
+    );
+  }
+
   File _cacheFile(Song song, Uri uri) {
     final directory = AppStorageService.directory('audio');
     final extension = uri.pathSegments.last.contains('.')
@@ -336,7 +367,9 @@ class AudioPlayerService {
       RegExp(r'[^A-Za-z0-9_-]'),
       '_',
     );
-    return File('${directory.path}\\v3_$safeId.$extension');
+    return File(
+      '${directory.path}${Platform.pathSeparator}v3_$safeId.$extension',
+    );
   }
 
   Future<bool> _isReadableAudio(File file) async {

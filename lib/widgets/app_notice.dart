@@ -97,31 +97,37 @@ class AppNoticeHost extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
+    final topInset = isMobile ? MediaQuery.paddingOf(context).top + 52.0 : 54.0;
     return Positioned(
-      top: 54,
-      right: 18,
+      top: topInset,
+      right: isMobile ? 12 : 18,
+      left: isMobile ? 12 : null,
       child: IgnorePointer(
-        child: AnimatedSwitcher(
-          duration: AppMotion.normal,
-          switchInCurve: AppMotion.curve,
-          switchOutCurve: Curves.easeInCubic,
-          transitionBuilder: (child, animation) => FadeTransition(
-            opacity: animation,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0.08, 0),
-                end: Offset.zero,
-              ).animate(animation),
-              child: child,
+        child: Align(
+          alignment: isMobile ? Alignment.topCenter : Alignment.topRight,
+          child: AnimatedSwitcher(
+            duration: AppMotion.normal,
+            switchInCurve: AppMotion.curve,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (child, animation) => FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0.08, 0),
+                  end: Offset.zero,
+                ).animate(animation),
+                child: child,
+              ),
             ),
+            child: notice == null
+                ? const SizedBox.shrink(key: ValueKey('notice-hidden'))
+                : AppNoticeCard(
+                    key: ValueKey(notice!.id),
+                    message: notice!.message,
+                    kind: notice!.kind,
+                  ),
           ),
-          child: notice == null
-              ? const SizedBox.shrink(key: ValueKey('notice-hidden'))
-              : AppNoticeCard(
-                  key: ValueKey(notice!.id),
-                  message: notice!.message,
-                  kind: notice!.kind,
-                ),
         ),
       ),
     );

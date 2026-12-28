@@ -179,12 +179,17 @@ class _ArtistDirectoryView extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: _columnGap),
-                  GlassTabBar(
-                    tabs: const ['全部', '华语', '欧美', '日本', '韩国'],
-                    selectedIndex: safeTypeIndex,
-                    onChanged: (index) =>
-                        controller.selectArtistType(typeOptions[index].$1),
-                    dense: true,
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: GlassTabBar(
+                        tabs: const ['全部', '华语', '欧美', '日本', '韩国'],
+                        selectedIndex: safeTypeIndex,
+                        onChanged: (index) =>
+                            controller.selectArtistType(typeOptions[index].$1),
+                        dense: true,
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -205,12 +210,18 @@ class _ArtistDirectoryView extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: _columnGap),
-                  GlassTabBar(
-                    tabs: const ['全部', '男歌手', '女歌手', '乐队组合'],
-                    selectedIndex: safeSexIndex,
-                    onChanged: (index) =>
-                        controller.selectArtistSexType(sexOptions[index].$1),
-                    dense: true,
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: GlassTabBar(
+                        tabs: const ['全部', '男歌手', '女歌手', '乐队组合'],
+                        selectedIndex: safeSexIndex,
+                        onChanged: (index) => controller.selectArtistSexType(
+                          sexOptions[index].$1,
+                        ),
+                        dense: true,
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -446,53 +457,67 @@ class RecommendationPage extends StatelessWidget {
   final ValueChanged<RankChartItem> onOpenRank;
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: controller,
-    builder: (context, _) => Padding(
-      padding: const EdgeInsets.fromLTRB(8, 6, 14, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('推荐', style: AppTypography.pageTitle),
-          const SizedBox(height: 6),
-          Text('今天听点喜欢的，也遇见一点新鲜', style: AppTypography.pageSubtitle),
-          const SizedBox(height: 14),
-          GlassTabBar(
-            tabs: const ['个性推荐', '热门歌手'],
-            selectedIndex: controller.selectedTab,
-            onChanged: controller.selectTab,
-            dense: true,
-          ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: SmoothViewSwitcher(
-              duration: const Duration(milliseconds: 175),
-              reverseDuration: const Duration(milliseconds: 75),
-              child: controller.selectedTab == 0
-                  ? KeyedSubtree(
-                      key: const ValueKey('rec-tab-0'),
-                      child: _PersonalRecommendationView(
-                        controller: controller,
-                        currentSong: currentSong,
-                        onPlay: onPlay,
-                        onPlayFm: onPlayFm,
-                        onOpenDaily: onOpenDaily,
-                        onOpenRank: onOpenRank,
-                      ),
+  Widget build(BuildContext context) {
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) => Padding(
+        padding: isMobile
+            ? const EdgeInsets.fromLTRB(12, 4, 12, 8)
+            : const EdgeInsets.fromLTRB(8, 6, 14, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '推荐',
+              style: isMobile
+                  ? TextStyle(
+                      color: AppColors.text,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
                     )
-                  : KeyedSubtree(
-                      key: const ValueKey('rec-tab-1'),
-                      child: _ArtistDirectoryView(
-                        controller: controller,
-                        onOpenArtist: onOpenArtist,
-                      ),
-                    ),
+                  : AppTypography.pageTitle,
             ),
-          ),
-        ],
+            const SizedBox(height: 4),
+            Text('今天听点喜欢的，也遇见一点新鲜', style: AppTypography.pageSubtitle),
+            const SizedBox(height: 14),
+            GlassTabBar(
+              tabs: const ['个性推荐', '热门歌手'],
+              selectedIndex: controller.selectedTab,
+              onChanged: controller.selectTab,
+              dense: true,
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: SmoothViewSwitcher(
+                duration: const Duration(milliseconds: 175),
+                reverseDuration: const Duration(milliseconds: 75),
+                child: controller.selectedTab == 0
+                    ? KeyedSubtree(
+                        key: const ValueKey('rec-tab-0'),
+                        child: _PersonalRecommendationView(
+                          controller: controller,
+                          currentSong: currentSong,
+                          onPlay: onPlay,
+                          onPlayFm: onPlayFm,
+                          onOpenDaily: onOpenDaily,
+                          onOpenRank: onOpenRank,
+                        ),
+                      )
+                    : KeyedSubtree(
+                        key: const ValueKey('rec-tab-1'),
+                        child: _ArtistDirectoryView(
+                          controller: controller,
+                          onOpenArtist: onOpenArtist,
+                        ),
+                      ),
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _PersonalRecommendationView extends StatelessWidget {

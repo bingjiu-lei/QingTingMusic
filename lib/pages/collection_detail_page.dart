@@ -162,8 +162,11 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
 
   @override
   Widget build(BuildContext context) {
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 6, 14, 12),
+      padding: isMobile
+          ? const EdgeInsets.fromLTRB(12, 6, 12, 8)
+          : const EdgeInsets.fromLTRB(8, 6, 14, 12),
       child: Column(
         children: [
           Row(
@@ -172,14 +175,14 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
                 icon: Icons.arrow_back_rounded,
                 tooltip: '返回',
                 onPressed: widget.onBack,
-                size: 42,
-                iconSize: 22,
+                size: isMobile ? 40 : 42,
+                iconSize: isMobile ? 20 : 22,
                 hoverIconColor: AppColors.primary,
                 shadowColor: AppColors.primary,
               ),
-              const SizedBox(width: 12),
+              SizedBox(width: isMobile ? 10 : 12),
               AlbumArt(
-                size: 80,
+                size: isMobile ? 64 : 80,
                 imageUrl:
                     (widget.imageUrl != null && widget.imageUrl!.isNotEmpty)
                     ? widget.imageUrl
@@ -187,7 +190,7 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
                           ? widget.songs.first.coverUrl
                           : null),
               ),
-              const SizedBox(width: 16),
+              SizedBox(width: isMobile ? 12 : 16),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -351,7 +354,8 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
                                 ),
                             ],
                           ),
-                          if (tabs.length <= 1 &&
+                          if (!isMobile &&
+                              tabs.length <= 1 &&
                               (_songsForDisplay().isNotEmpty ||
                                   widget.onRefresh != null)) ...[
                             const Spacer(),
@@ -396,18 +400,61 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
               ),
             ],
           ),
+          if (isMobile &&
+              tabs.length <= 1 &&
+              (_songsForDisplay().isNotEmpty || widget.onRefresh != null)) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: SongHeaderActions(
+                songs: _songsForDisplay(),
+                showPlayAll: false,
+                onPlayAll: null,
+                filterController: _filterController,
+                filterFocusNode: _filterFocusNode,
+                filterExpanded: _filterExpanded,
+                hasFilter: _filterText.trim().isNotEmpty,
+                onExpandFilter: () {
+                  setState(() => _filterExpanded = true);
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) _filterFocusNode.requestFocus();
+                  });
+                },
+                onChangedFilter: (val) => setState(() => _filterText = val),
+                onClearFilter: () {
+                  _filterController.clear();
+                  setState(() {
+                    _filterText = '';
+                    _filterExpanded = false;
+                  });
+                  _filterFocusNode.unfocus();
+                },
+                reversed: _reversed,
+                onToggleSort: () => setState(() => _reversed = !_reversed),
+                onRefresh: widget.onRefresh,
+                isRefreshing: widget.isLoading,
+              ),
+            ),
+          ],
           if (tabs.length > 1) ...[
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                GlassTabBar(
-                  tabs: tabs,
-                  selectedIndex: selectedTab,
-                  onChanged: widget.onTabChanged,
+            SizedBox(height: isMobile ? 10 : 14),
+            if (isMobile) ...[
+              Align(
+                alignment: Alignment.centerLeft,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: GlassTabBar(
+                    tabs: tabs,
+                    selectedIndex: selectedTab,
+                    onChanged: widget.onTabChanged,
+                  ),
                 ),
-                const Spacer(),
-                if (tabs[selectedTab] == '歌曲' || tabs[selectedTab] == 'MV')
-                  SongHeaderActions(
+              ),
+              if (tabs[selectedTab] == '歌曲' || tabs[selectedTab] == 'MV') ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: SongHeaderActions(
                     songs: _activeTabSongs,
                     showPlayAll: false,
                     onPlayAll: _activeTabSongs.isEmpty
@@ -437,8 +484,52 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
                     onRefresh: widget.onRefresh,
                     isRefreshing: widget.isLoading,
                   ),
+                ),
               ],
-            ),
+            ] else
+              Row(
+                children: [
+                  GlassTabBar(
+                    tabs: tabs,
+                    selectedIndex: selectedTab,
+                    onChanged: widget.onTabChanged,
+                  ),
+                  const Spacer(),
+                  if (tabs[selectedTab] == '歌曲' || tabs[selectedTab] == 'MV')
+                    SongHeaderActions(
+                      songs: _activeTabSongs,
+                      showPlayAll: false,
+                      onPlayAll: _activeTabSongs.isEmpty
+                          ? null
+                          : () => widget.onPlayAll(_activeTabSongs),
+                      filterController: _filterController,
+                      filterFocusNode: _filterFocusNode,
+                      filterExpanded: _filterExpanded,
+                      hasFilter: _filterText.trim().isNotEmpty,
+                      onExpandFilter: () {
+                        setState(() => _filterExpanded = true);
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted) _filterFocusNode.requestFocus();
+                        });
+                      },
+                      onChangedFilter: (val) =>
+                          setState(() => _filterText = val),
+                      onClearFilter: () {
+                        _filterController.clear();
+                        setState(() {
+                          _filterText = '';
+                          _filterExpanded = false;
+                        });
+                        _filterFocusNode.unfocus();
+                      },
+                      reversed: _reversed,
+                      onToggleSort: () =>
+                          setState(() => _reversed = !_reversed),
+                      onRefresh: widget.onRefresh,
+                      isRefreshing: widget.isLoading,
+                    ),
+                ],
+              ),
           ],
           const SizedBox(height: 16),
           Expanded(
