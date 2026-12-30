@@ -26,6 +26,7 @@ class PlayerController extends ChangeNotifier {
   PlayerController({
     required this.audioService,
     this.resolveSong,
+    this.preferredQuality,
     this.recentSongsService,
     this.playbackStateService,
     this.repository,
@@ -47,12 +48,19 @@ class PlayerController extends ChangeNotifier {
         _schedulePlaybackStateSave();
       }),
       audioService.bufferedPositionStream.listen((value) {
-        bufferedPosition = value;
+        bufferedPosition =
+            audioService.isPlayingLocalCache && duration > Duration.zero
+            ? duration
+            : value;
         _syncProgress();
       }),
       audioService.durationStream.listen((value) {
         if (value != null && value != Duration.zero) {
           duration = value;
+          if (audioService.isPlayingLocalCache) {
+            bufferedPosition = duration;
+            _syncProgress();
+          }
           _applyDetectedDuration(value);
         }
         _watchNearEnd();
@@ -77,6 +85,7 @@ class PlayerController extends ChangeNotifier {
 
   final AudioPlayerService audioService;
   final Future<Song> Function(Song song)? resolveSong;
+  final String? Function()? preferredQuality;
   final RecentSongsService? recentSongsService;
   final PlaybackStateService? playbackStateService;
   final MusicRepository? repository;
@@ -193,6 +202,7 @@ class PlayerController extends ChangeNotifier {
     List<Song>? fromQueue,
     Duration startPosition = Duration.zero,
     bool preserveShufflePath = false,
+    bool bypassLocalCache = false,
   }) async {
     _handlingCompletion = false;
     final requestEpoch = ++_playRequestEpoch;
@@ -229,6 +239,45 @@ class PlayerController extends ChangeNotifier {
       isPreparing = true;
       _hasOpenSource = false;
       notifyListeners();
+      if (!bypassLocalCache &&
+          audioService.isEnabled &&
+          song.audioUrl.trim().isEmpty) {
+        final cached = await audioService.findCachedAudio(
+          song,
+          preferredQuality: preferredQuality?.call(),
+        );
+        if (requestEpoch != _playRequestEpoch) return false;
+        if (cached != null) {
+          var cachedSong = song.copyWith(
+            playbackQuality: cached.quality.isNotEmpty
+                ? cached.quality
+                : song.playbackQuality,
+          );
+          currentSong = cachedSong;
+          _replaceSongInQueue(cachedSong);
+          _fetchClimaxSegmentsAsync(cachedSong);
+          notifyListeners();
+          final opened = await audioService.openCached(
+            cachedSong,
+            cached.file,
+            fallbackResolve: resolveSong == null
+                ? null
+                : () => resolveSong!(song).timeout(const Duration(seconds: 15)),
+          );
+          if (requestEpoch != _playRequestEpoch) return false;
+          if (opened) {
+            _hasOpenSource = true;
+            cachedSong = await _finalizeOpenedSong(cachedSong);
+            _recordRecentSong(cachedSong);
+            unawaited(_saveRecentSongs());
+            _schedulePlaybackStateSave(immediate: true);
+            isPreparing = false;
+            notifyListeners();
+            return true;
+          }
+        }
+      }
+
       Song playableSong;
       try {
         playableSong = await (resolveSong?.call(song) ?? Future.value(song))
@@ -242,32 +291,7 @@ class PlayerController extends ChangeNotifier {
       _replaceSongInQueue(playableSong);
       _showPlaybackNotice(playableSong.playbackNotice);
 
-      final climaxRequestEpoch = ++_climaxRequestEpoch;
-      if (playableSong.climaxSegments.isEmpty &&
-          playableSong.hash != null &&
-          playableSong.hash!.isNotEmpty &&
-          repository != null) {
-        unawaited(
-          repository!.getSongClimax(playableSong.hash!).then((segments) {
-            if (climaxRequestEpoch == _climaxRequestEpoch &&
-                currentSong?.id == playableSong.id) {
-              final validSegments = segments
-                  .where(
-                    (segment) =>
-                        segment.start > Duration.zero &&
-                        segment.start < playableSong.duration &&
-                        segment.end >= segment.start,
-                  )
-                  .toList(growable: false);
-              if (validSegments.isEmpty) return;
-              currentSong = currentSong!.copyWith(
-                climaxSegments: validSegments,
-              );
-              notifyListeners();
-            }
-          }),
-        );
-      }
+      _fetchClimaxSegmentsAsync(playableSong);
 
       if (!audioService.isEnabled) {
         isPlaying = true;
@@ -285,31 +309,7 @@ class PlayerController extends ChangeNotifier {
         await audioService.open(playableSong);
         if (requestEpoch != _playRequestEpoch) return false;
         _hasOpenSource = true;
-        final detectedDuration = audioService.currentDuration;
-        if (detectedDuration != null && detectedDuration > Duration.zero) {
-          // 高潮标记是异步请求的：请求可能在 open() 等待期间完成。
-          // 这里必须从 currentSong 保留已回写的片段，不能再用旧的
-          // playableSong 覆盖它，否则底栏和播放详情页都会只闪一下标记。
-          final loadedSegments = currentSong?.id == playableSong.id
-              ? currentSong!.climaxSegments
-              : playableSong.climaxSegments;
-          playableSong = playableSong.copyWith(
-            duration: detectedDuration,
-            climaxSegments: loadedSegments,
-          );
-          currentSong = playableSong;
-          duration = detectedDuration;
-          _replaceSongInQueue(playableSong);
-        }
-        if (playbackSpeed != 1.0) {
-          try {
-            await audioService.setSpeed(playbackSpeed);
-          } catch (_) {}
-        }
-        if (position > Duration.zero) {
-          await audioService.seek(position);
-        }
-        _songStartedAt = DateTime.now();
+        playableSong = await _finalizeOpenedSong(playableSong);
       } catch (error, stackTrace) {
         await PlaybackLogService.write('open', error, stackTrace);
         rethrow;
@@ -382,6 +382,7 @@ class PlayerController extends ChangeNotifier {
       fromQueue: sourceQueue,
       startPosition: startPosition,
       preserveShufflePath: true,
+      bypassLocalCache: true,
     );
     if (!result && currentSong?.id == song.id) {
       currentSong = song;
@@ -399,6 +400,68 @@ class PlayerController extends ChangeNotifier {
       notifyListeners();
     }
     return result;
+  }
+
+  void _fetchClimaxSegmentsAsync(Song playableSong) {
+    final climaxRequestEpoch = ++_climaxRequestEpoch;
+    if (playableSong.climaxSegments.isNotEmpty ||
+        playableSong.hash == null ||
+        playableSong.hash!.isEmpty ||
+        repository == null) {
+      return;
+    }
+    unawaited(
+      repository!.getSongClimax(playableSong.hash!).then((segments) {
+        if (climaxRequestEpoch == _climaxRequestEpoch &&
+            currentSong?.id == playableSong.id) {
+          final validSegments = segments
+              .where(
+                (segment) =>
+                    segment.start > Duration.zero &&
+                    segment.start < playableSong.duration &&
+                    segment.end >= segment.start,
+              )
+              .toList(growable: false);
+          if (validSegments.isEmpty) return;
+          currentSong = currentSong!.copyWith(climaxSegments: validSegments);
+          notifyListeners();
+        }
+      }),
+    );
+  }
+
+  Future<Song> _finalizeOpenedSong(Song playableSong) async {
+    var updated = playableSong;
+    final detectedDuration = audioService.currentDuration;
+    if (detectedDuration != null && detectedDuration > Duration.zero) {
+      // 高潮标记是异步请求的：请求可能在 open() 等待期间完成。
+      // 这里必须从 currentSong 保留已回写的片段，不能再用旧的
+      // playableSong 覆盖它，否则底栏和播放详情页都会只闪一下标记。
+      final loadedSegments = currentSong?.id == updated.id
+          ? currentSong!.climaxSegments
+          : updated.climaxSegments;
+      updated = updated.copyWith(
+        duration: detectedDuration,
+        climaxSegments: loadedSegments,
+      );
+      currentSong = updated;
+      duration = detectedDuration;
+      _replaceSongInQueue(updated);
+    }
+    if (audioService.isPlayingLocalCache && duration > Duration.zero) {
+      bufferedPosition = duration;
+      _syncProgress();
+    }
+    if (playbackSpeed != 1.0) {
+      try {
+        await audioService.setSpeed(playbackSpeed);
+      } catch (_) {}
+    }
+    if (position > Duration.zero) {
+      await audioService.seek(position);
+    }
+    _songStartedAt = DateTime.now();
+    return updated;
   }
 
   bool preferCloudSource() {

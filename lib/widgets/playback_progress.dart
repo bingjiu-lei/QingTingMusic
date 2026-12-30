@@ -90,15 +90,23 @@ class _PlaybackProgressState extends State<PlaybackProgress> {
                     alignment: Alignment.centerLeft,
                     children: [
                       Positioned.fill(
-                        child: CustomPaint(
-                          painter: _ProgressPainter(
-                            played: played,
-                            buffered: buffered,
-                            active: active,
-                            enabled: _enabled,
-                            duration: widget.duration,
-                            climaxSegments: widget.climaxSegments,
-                          ),
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween<double>(end: buffered),
+                          duration: buffered <= 0.001
+                              ? Duration.zero
+                              : const Duration(milliseconds: 260),
+                          curve: Curves.easeOutCubic,
+                          builder: (context, animatedBuffered, _) =>
+                              CustomPaint(
+                                painter: _ProgressPainter(
+                                  played: played,
+                                  buffered: animatedBuffered,
+                                  active: active,
+                                  enabled: _enabled,
+                                  duration: widget.duration,
+                                  climaxSegments: widget.climaxSegments,
+                                ),
+                              ),
                         ),
                       ),
                       if (active && _enabled && _previewRatio != null)

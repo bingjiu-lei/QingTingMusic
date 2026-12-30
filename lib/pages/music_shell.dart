@@ -198,6 +198,8 @@ class _MusicShellState extends State<MusicShell>
     playerController = PlayerController(
       audioService: AudioPlayerService(enabled: widget.enableAudio),
       resolveSong: repository.resolvePlayback,
+      preferredQuality: () =>
+          playbackQualityController.quality.requestValue.toString(),
       recentSongsService: RecentSongsService(),
       playbackStateService: PlaybackStateService(),
       repository: repository,

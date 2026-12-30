@@ -35,6 +35,7 @@ class AudioPlayerService {
   // Set on pause() and cleared on play()/open(): delayed play retries must
   // never override an explicit user pause.
   bool _userPaused = false;
+  bool _playingLocalCache = false;
 
   Stream<bool> get playingStream =>
       _player?.playingStream ?? const Stream<bool>.empty();
@@ -64,15 +65,124 @@ class AudioPlayerService {
 
   bool get isCompleted => _player?.processingState == ProcessingState.completed;
 
+  bool get isPlayingLocalCache => _playingLocalCache;
+
   /// Cancels the current source switch without waiting for a replacement URL.
   /// The next [open] call gets a new generation and can start immediately.
   Future<void> cancelPendingOpen() async {
     _openGeneration++;
     _localGuardTimer?.cancel();
     _userPaused = true;
+    _playingLocalCache = false;
     try {
       await _player?.stop().timeout(const Duration(milliseconds: 600));
     } catch (_) {}
+  }
+
+  /// Finds a readable local cache file for [song] without requiring a resolved
+  /// network URL. Prefers [preferredQuality] when multiple qualities exist,
+  /// otherwise returns the most recently modified readable file.
+  Future<({File file, String quality})?> findCachedAudio(
+    Song song, {
+    String? preferredQuality,
+  }) async {
+    if (song.isMv || song.playbackQuality == 'MV') return null;
+    final directory = AppStorageService.directory('audio');
+    try {
+      if (!await directory.exists()) return null;
+    } catch (_) {
+      return null;
+    }
+
+    final prefix = 'v3_${_songBaseId(song)}_';
+    final normalizedPreferred = _sanitizeToken(preferredQuality);
+
+    File? preferredFile;
+    String preferredFoundQuality = '';
+    File? newestFile;
+    String newestQuality = '';
+    DateTime? newestModified;
+
+    try {
+      await for (final entity in directory.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final name = entity.uri.pathSegments.isNotEmpty
+            ? entity.uri.pathSegments.last
+            : entity.path.split(RegExp(r'[\\/]')).last;
+        if (!name.startsWith(prefix) || name.endsWith('.part')) continue;
+        final dotIndex = name.lastIndexOf('.');
+        if (dotIndex <= prefix.length) continue;
+        final quality = name.substring(prefix.length, dotIndex);
+        if (_shouldSkipLocalPlayback(song.copyWith(playbackQuality: quality))) {
+          continue;
+        }
+        if (!await _isReadableAudio(entity)) continue;
+
+        if (normalizedPreferred.isNotEmpty &&
+            quality.toLowerCase() == normalizedPreferred.toLowerCase()) {
+          preferredFile = entity;
+          preferredFoundQuality = quality;
+          break;
+        }
+
+        DateTime modified;
+        try {
+          modified = await entity.lastModified();
+        } catch (_) {
+          modified = DateTime.fromMillisecondsSinceEpoch(0);
+        }
+        if (newestModified == null || modified.isAfter(newestModified)) {
+          newestModified = modified;
+          newestFile = entity;
+          newestQuality = quality;
+        }
+      }
+    } catch (_) {
+      return null;
+    }
+
+    if (preferredFile != null) {
+      return (file: preferredFile, quality: preferredFoundQuality);
+    }
+    if (newestFile != null) {
+      return (file: newestFile, quality: newestQuality);
+    }
+    return null;
+  }
+
+  /// Opens an already-located local cache file immediately without waiting for
+  /// an online URL lookup. If playback fails to start asynchronously, falls
+  /// back to [fallbackResolve] when supplied.
+  Future<bool> openCached(
+    Song song,
+    File cacheFile, {
+    Future<Song> Function()? fallbackResolve,
+  }) async {
+    final player = _player;
+    if (player == null) return false;
+
+    _openGeneration++;
+    _openedDuration = null;
+    _userPaused = false;
+    _playingLocalCache = false;
+    _localGuardTimer?.cancel();
+    final generation = _openGeneration;
+
+    if (await _playLocal(player, cacheFile, generation)) {
+      _playingLocalCache = true;
+      await _touch(cacheFile);
+      unawaited(_cacheManagementService.trimToLimit());
+      _technicalNotices.add('已使用本地缓存');
+      _guardCachedPlayback(
+        player,
+        song,
+        generation,
+        fallbackResolve: fallbackResolve,
+      );
+      return true;
+    }
+    _skipLocalPlayback(song);
+    return false;
   }
 
   Future<void> open(Song song) async {
@@ -87,12 +197,14 @@ class AudioPlayerService {
     _openGeneration++;
     _openedDuration = null;
     _userPaused = false;
+    _playingLocalCache = false;
     _localGuardTimer?.cancel();
     final generation = _openGeneration;
 
     final cacheFile = await _readableCachedFile(song, uri);
     if (cacheFile != null && !_shouldSkipLocalPlayback(song)) {
       if (await _playLocal(player, cacheFile, generation)) {
+        _playingLocalCache = true;
         await _touch(cacheFile);
         unawaited(_cacheManagementService.trimToLimit());
         _technicalNotices.add('已使用本地缓存');
@@ -173,6 +285,7 @@ class AudioPlayerService {
     int generation,
   ) async {
     if (generation != _openGeneration) return;
+    _playingLocalCache = false;
     _skipLocalPlayback(song);
     _technicalNotices.add('本地缓存不可用，已切换在线播放');
     await _openUri(
@@ -208,6 +321,7 @@ class AudioPlayerService {
     int generation, {
     Map<String, String>? headers,
   }) async {
+    _playingLocalCache = false;
     Object? lastError;
     for (var attempt = 0; attempt <= _maxNetworkRetries; attempt++) {
       if (generation != _openGeneration || _userPaused) return;
@@ -322,21 +436,98 @@ class AudioPlayerService {
     return await _isReadableAudio(file) ? file : null;
   }
 
+  void _guardCachedPlayback(
+    AudioPlayer player,
+    Song song,
+    int generation, {
+    Future<Song> Function()? fallbackResolve,
+  }) {
+    var attempts = 0;
+    _localGuardTimer?.cancel();
+    _localGuardTimer = Timer.periodic(const Duration(milliseconds: 500), (
+      timer,
+    ) {
+      if (generation != _openGeneration || _userPaused) {
+        timer.cancel();
+        return;
+      }
+      if (player.position > Duration.zero) {
+        timer.cancel();
+        return;
+      }
+      attempts++;
+      final state = player.processingState;
+      final failed =
+          state == ProcessingState.idle ||
+          state == ProcessingState.completed ||
+          attempts >= 8;
+      if (!failed) return;
+      timer.cancel();
+      unawaited(
+        _fallbackCachedToOnline(
+          player,
+          song,
+          generation,
+          fallbackResolve: fallbackResolve,
+        ),
+      );
+    });
+  }
+
+  Future<void> _fallbackCachedToOnline(
+    AudioPlayer player,
+    Song song,
+    int generation, {
+    Future<Song> Function()? fallbackResolve,
+  }) async {
+    if (generation != _openGeneration || _userPaused) return;
+    _playingLocalCache = false;
+    _skipLocalPlayback(song);
+    if (fallbackResolve == null) return;
+    _technicalNotices.add('本地缓存不可用，正在尝试在线播放');
+    try {
+      final resolved = await fallbackResolve();
+      if (generation != _openGeneration || _userPaused) return;
+      final url = resolved.audioUrl.trim();
+      if (url.isEmpty) throw StateError('播放地址为空');
+      final uri = Uri.parse(url);
+      await _openUri(
+        player,
+        uri,
+        generation,
+        headers: _buildHeaders(resolved, uri),
+      );
+      unawaited(_cacheInBackground(resolved, uri));
+    } catch (error) {
+      if (generation == _openGeneration && !_userPaused) {
+        _errors.add(error.toString());
+      }
+    }
+  }
+
   File _cacheFile(Song song, Uri uri) {
     final directory = AppStorageService.directory('audio');
     final extension = uri.pathSegments.last.contains('.')
         ? uri.pathSegments.last.split('.').last
         : 'mp3';
-    final quality =
-        (song.playbackQuality?.isNotEmpty == true
-                ? song.playbackQuality!
-                : 'auto')
-            .replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
-    final safeId = '${(song.hash ?? song.id)}_$quality'.replaceAll(
-      RegExp(r'[^A-Za-z0-9_-]'),
-      '_',
-    );
+    final quality = _sanitizeToken(song.playbackQuality, fallback: 'auto');
+    final safeId = '${_songBaseId(song)}_$quality';
     return File('${directory.path}\\v3_$safeId.$extension');
+  }
+
+  String _songBaseId(Song song) {
+    final raw =
+        (song.playbackSource == 'catalog' &&
+            song.catalogHash?.isNotEmpty == true)
+        ? song.catalogHash!
+        : (song.hash?.isNotEmpty == true ? song.hash! : song.id);
+    return raw.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+  }
+
+  String _sanitizeToken(String? value, {String fallback = ''}) {
+    final raw = value?.trim() ?? '';
+    if (raw.isEmpty) return fallback;
+    return raw.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
   }
 
   Future<bool> _isReadableAudio(File file) async {

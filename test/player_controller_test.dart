@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qing_ting_music/controllers/music_library_controller.dart';
@@ -520,9 +521,7 @@ void main() {
   });
 
   test('matches cloud songs with catalog hash against playlist songs', () {
-    final libraryController = MusicLibraryController(
-      DemoMusicRepository(),
-    );
+    final libraryController = MusicLibraryController(DemoMusicRepository());
 
     // Scenario from user:
     // Cloud song with user upload hash and standard catalog hash
@@ -578,7 +577,10 @@ void main() {
       isCloud: false,
     );
 
-    expect(libraryController.sameSong(unmatchedCloudSong, unmatchedPlaylistSong), isTrue);
+    expect(
+      libraryController.sameSong(unmatchedCloudSong, unmatchedPlaylistSong),
+      isTrue,
+    );
 
     // Different song should not match
     const differentSong = Song(
@@ -595,94 +597,195 @@ void main() {
     libraryController.dispose();
   });
 
-  test('player controller updates favorite state across cloud and catalog songs', () {
+  test(
+    'player controller updates favorite state across cloud and catalog songs',
+    () {
+      final controller = PlayerController(
+        audioService: _FakeAudioPlayerService(),
+      );
+
+      const catalogSong = Song(
+        id: 'std-catalog-hash-1',
+        hash: 'std-catalog-hash-1',
+        title: '퇴사할게여 (Narr. 기안84)',
+        artist: '田小娟 / 기안84',
+        album: 'album',
+        duration: Duration(seconds: 211),
+        audioUrl: '',
+      );
+
+      const cloudSong = Song(
+        id: 'cloud-file-hash-1',
+        hash: 'cloud-file-hash-1',
+        catalogHash: 'std-catalog-hash-1',
+        title: '퇴사할게여 (Narr. 기안84)',
+        artist: '田小娟 / 기안84',
+        album: 'album',
+        duration: Duration(seconds: 211),
+        audioUrl: '',
+        isCloud: true,
+      );
+
+      controller.queue = [catalogSong];
+      controller.updateSongFavorite(cloudSong, true);
+
+      expect(controller.queue.first.liked, isTrue);
+
+      controller.dispose();
+    },
+  );
+
+  test(
+    'insertAndPlaySong inserts song after current song and preserves queue',
+    () async {
+      final audio = _FakeAudioPlayerService();
+      final controller = PlayerController(audioService: audio);
+      final songs = [_song('one'), _song('two'), _song('three')];
+
+      await controller.playSong(songs[0], fromQueue: songs);
+      expect(controller.currentSong?.id, 'one');
+      expect(controller.queue.map((s) => s.id).toList(), [
+        'one',
+        'two',
+        'three',
+      ]);
+
+      // Now insert and play a searched song
+      final searched = _song('searched');
+      await controller.insertAndPlaySong(searched);
+
+      expect(controller.currentSong?.id, 'searched');
+      expect(controller.queue.map((s) => s.id).toList(), [
+        'one',
+        'searched',
+        'two',
+        'three',
+      ]);
+
+      // When advancing, it naturally plays 'two', then 'three'
+      await controller.playNext();
+      expect(controller.currentSong?.id, 'two');
+
+      await controller.playNext();
+      expect(controller.currentSong?.id, 'three');
+
+      controller.dispose();
+    },
+  );
+
+  test(
+    'insertAndPlaySong when song is already in queue jumps to it without duplicating',
+    () async {
+      final audio = _FakeAudioPlayerService();
+      final controller = PlayerController(audioService: audio);
+      final songs = [_song('one'), _song('two'), _song('three')];
+
+      await controller.playSong(songs[0], fromQueue: songs);
+
+      // Call insertAndPlaySong for 'three'
+      await controller.insertAndPlaySong(songs[2]);
+
+      expect(controller.currentSong?.id, 'three');
+      expect(controller.queue.map((s) => s.id).toList(), [
+        'one',
+        'two',
+        'three',
+      ]);
+
+      controller.dispose();
+    },
+  );
+
+  test(
+    'insertAndPlaySong with empty queue initializes queue with the song',
+    () async {
+      final audio = _FakeAudioPlayerService();
+      final controller = PlayerController(audioService: audio);
+
+      await controller.insertAndPlaySong(_song('first'));
+
+      expect(controller.currentSong?.id, 'first');
+      expect(controller.queue.map((s) => s.id).toList(), ['first']);
+
+      controller.dispose();
+    },
+  );
+
+  test('plays local cached audio without calling resolveSong', () async {
+    final audio = _FakeAudioPlayerService()
+      ..cachedResult = (file: File('dummy.mp3'), quality: '320');
+    var resolveCalls = 0;
     final controller = PlayerController(
-      audioService: _FakeAudioPlayerService(),
+      audioService: audio,
+      resolveSong: (song) async {
+        resolveCalls++;
+        throw TimeoutException('network stalled');
+      },
     );
+    final song = _song('cached-one').copyWith(audioUrl: '');
 
-    const catalogSong = Song(
-      id: 'std-catalog-hash-1',
-      hash: 'std-catalog-hash-1',
-      title: '퇴사할게여 (Narr. 기안84)',
-      artist: '田小娟 / 기안84',
-      album: 'album',
-      duration: Duration(seconds: 211),
-      audioUrl: '',
-    );
+    final ok = await controller.playSong(song);
 
-    const cloudSong = Song(
-      id: 'cloud-file-hash-1',
-      hash: 'cloud-file-hash-1',
-      catalogHash: 'std-catalog-hash-1',
-      title: '퇴사할게여 (Narr. 기안84)',
-      artist: '田小娟 / 기안84',
-      album: 'album',
-      duration: Duration(seconds: 211),
-      audioUrl: '',
-      isCloud: true,
-    );
-
-    controller.queue = [catalogSong];
-    controller.updateSongFavorite(cloudSong, true);
-
-    expect(controller.queue.first.liked, isTrue);
+    expect(ok, isTrue);
+    expect(resolveCalls, 0);
+    expect(audio.cachedOpened.map((s) => s.id), ['cached-one']);
+    expect(audio.cachedOpened.first.playbackQuality, '320');
+    expect(audio.opened, isEmpty);
+    expect(controller.currentSong?.id, 'cached-one');
+    expect(controller.isPlaying, isTrue);
+    expect(controller.isPreparing, isFalse);
+    expect(controller.bufferedPosition, controller.duration);
 
     controller.dispose();
   });
 
-  test('insertAndPlaySong inserts song after current song and preserves queue', () async {
-    final audio = _FakeAudioPlayerService();
-    final controller = PlayerController(audioService: audio);
-    final songs = [_song('one'), _song('two'), _song('three')];
-
-    await controller.playSong(songs[0], fromQueue: songs);
-    expect(controller.currentSong?.id, 'one');
-    expect(controller.queue.map((s) => s.id).toList(), ['one', 'two', 'three']);
-
-    // Now insert and play a searched song
-    final searched = _song('searched');
-    await controller.insertAndPlaySong(searched);
-
-    expect(controller.currentSong?.id, 'searched');
-    expect(
-      controller.queue.map((s) => s.id).toList(),
-      ['one', 'searched', 'two', 'three'],
+  test('refreshCurrentSong bypasses local cache and resolves online', () async {
+    final audio = _FakeAudioPlayerService()
+      ..cachedResult = (file: File('dummy.mp3'), quality: '128');
+    var resolveCalls = 0;
+    final controller = PlayerController(
+      audioService: audio,
+      resolveSong: (song) async {
+        resolveCalls++;
+        return song.copyWith(
+          audioUrl: 'https://example.com/${song.id}-hq.mp3',
+          playbackQuality: '320',
+        );
+      },
     );
+    final song = _song('refresh-one').copyWith(audioUrl: '');
 
-    // When advancing, it naturally plays 'two', then 'three'
-    await controller.playNext();
-    expect(controller.currentSong?.id, 'two');
+    // First play uses local cache.
+    expect(await controller.playSong(song), isTrue);
+    expect(resolveCalls, 0);
 
-    await controller.playNext();
-    expect(controller.currentSong?.id, 'three');
-
-    controller.dispose();
-  });
-
-  test('insertAndPlaySong when song is already in queue jumps to it without duplicating', () async {
-    final audio = _FakeAudioPlayerService();
-    final controller = PlayerController(audioService: audio);
-    final songs = [_song('one'), _song('two'), _song('three')];
-
-    await controller.playSong(songs[0], fromQueue: songs);
-
-    // Call insertAndPlaySong for 'three'
-    await controller.insertAndPlaySong(songs[2]);
-
-    expect(controller.currentSong?.id, 'three');
-    expect(controller.queue.map((s) => s.id).toList(), ['one', 'two', 'three']);
+    // Explicit refresh (e.g. quality/source switch) must re-resolve online.
+    expect(await controller.refreshCurrentSong(), isTrue);
+    expect(resolveCalls, 1);
+    expect(audio.opened.map((s) => s.playbackQuality), ['320']);
 
     controller.dispose();
   });
 
-  test('insertAndPlaySong with empty queue initializes queue with the song', () async {
-    final audio = _FakeAudioPlayerService();
-    final controller = PlayerController(audioService: audio);
+  test('falls back to resolveSong when openCached fails', () async {
+    final audio = _FakeAudioPlayerService()
+      ..cachedResult = (file: File('broken.mp3'), quality: '320')
+      ..openCachedResult = false;
+    var resolveCalls = 0;
+    final controller = PlayerController(
+      audioService: audio,
+      resolveSong: (song) async {
+        resolveCalls++;
+        return song.copyWith(audioUrl: 'https://example.com/${song.id}.mp3');
+      },
+    );
+    final song = _song('fallback-one').copyWith(audioUrl: '');
 
-    await controller.insertAndPlaySong(_song('first'));
+    final ok = await controller.playSong(song);
 
-    expect(controller.currentSong?.id, 'first');
-    expect(controller.queue.map((s) => s.id).toList(), ['first']);
+    expect(ok, isTrue);
+    expect(resolveCalls, 1);
+    expect(audio.opened.map((s) => s.id), ['fallback-one']);
 
     controller.dispose();
   });
@@ -710,13 +813,20 @@ class _FakeAudioPlayerService extends AudioPlayerService {
   final _position = StreamController<Duration>.broadcast();
   final _technicalNotices = StreamController<String>.broadcast();
   final List<Song> opened = [];
+  final List<Song> cachedOpened = [];
   final List<Duration> seekRequests = [];
   final List<double> speedRequests = [];
+  ({File file, String quality})? cachedResult;
+  bool openCachedResult = true;
+  bool _playingLocalCache = false;
   Object? openError;
   bool _completedState = false;
 
   @override
   bool get isEnabled => true;
+
+  @override
+  bool get isPlayingLocalCache => _playingLocalCache;
 
   @override
   bool get isCompleted => _completedState;
@@ -734,6 +844,26 @@ class _FakeAudioPlayerService extends AudioPlayerService {
   Stream<String> get technicalNoticeStream => _technicalNotices.stream;
 
   @override
+  Future<({File file, String quality})?> findCachedAudio(
+    Song song, {
+    String? preferredQuality,
+  }) async => cachedResult;
+
+  @override
+  Future<bool> openCached(
+    Song song,
+    File cacheFile, {
+    Future<Song> Function()? fallbackResolve,
+  }) async {
+    if (!openCachedResult) return false;
+    _completedState = false;
+    _playingLocalCache = true;
+    cachedOpened.add(song);
+    _playing.add(true);
+    return true;
+  }
+
+  @override
   Future<void> open(Song song) async {
     final error = openError;
     if (error != null) {
@@ -741,6 +871,7 @@ class _FakeAudioPlayerService extends AudioPlayerService {
       throw error;
     }
     _completedState = false;
+    _playingLocalCache = false;
     opened.add(song);
     _playing.add(true);
   }
