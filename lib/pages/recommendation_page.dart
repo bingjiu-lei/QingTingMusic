@@ -16,6 +16,16 @@ import '../widgets/song_panel.dart';
 const double _recommendationMaxWidth = 1080;
 const double _heroHeight = 198;
 
+List<BoxShadow> _heroCardShadows() => AppColors.isDark
+    ? AppShadows.card
+    : [
+        BoxShadow(
+          color: AppColors.shadow.withValues(alpha: 0.36),
+          blurRadius: 16,
+          offset: const Offset(0, 6),
+        ),
+      ];
+
 class _AlphabetRail extends StatelessWidget {
   const _AlphabetRail({required this.selectedLetter, required this.onSelect});
 
@@ -1016,7 +1026,7 @@ class _DailyHero extends StatelessWidget {
     final dark = AppColors.isDark;
     return GlassSurface(
       radius: AppRadius.xxl,
-      shadows: AppShadows.card,
+      shadows: _heroCardShadows(),
       child: SizedBox(
         height: _heroHeight,
         child: Stack(
@@ -1095,9 +1105,13 @@ class _DailyHero extends StatelessWidget {
                               tooltip: '播放每日推荐',
                               onPressed: onPlayAll,
                             ),
-                            const SizedBox(width: 10),
-                            _DailyListButton(
+                            const SizedBox(width: 8),
+                            _GlassRoundButton(
                               loading: loading && songs.isEmpty,
+                              filled: false,
+                              size: 34,
+                              icon: Icons.arrow_forward_rounded,
+                              tooltip: '查看歌单',
                               onPressed: onOpen,
                             ),
                           ],
@@ -1110,75 +1124,6 @@ class _DailyHero extends StatelessWidget {
               ],
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _DailyListButton extends StatefulWidget {
-  const _DailyListButton({required this.loading, required this.onPressed});
-
-  final bool loading;
-  final VoidCallback onPressed;
-
-  @override
-  State<_DailyListButton> createState() => _DailyListButtonState();
-}
-
-class _DailyListButtonState extends State<_DailyListButton> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = AppColors.isDark;
-    final disabled = widget.loading;
-    return MouseRegion(
-      cursor: disabled ? MouseCursor.defer : SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: disabled ? null : widget.onPressed,
-        child: AnimatedContainer(
-          duration: AppMotion.fast,
-          curve: AppMotion.curve,
-          height: 34,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            color: _hovered && !disabled
-                ? AppColors.primary.withValues(alpha: isDark ? 0.16 : 0.10)
-                : AppGlass.surfaceSoft.withValues(alpha: isDark ? 0.52 : 0.66),
-            borderRadius: BorderRadius.circular(AppRadius.pill),
-            border: Border.all(
-              color: _hovered && !disabled
-                  ? AppColors.primary.withValues(alpha: isDark ? 0.36 : 0.24)
-                  : AppGlass.border.withValues(alpha: isDark ? 0.55 : 0.72),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '查看歌单',
-                style: AppTypography.style(
-                  12.5,
-                  650,
-                  color: _hovered && !disabled
-                      ? AppColors.primaryPressed
-                      : AppColors.text,
-                ),
-              ),
-              const SizedBox(width: 4),
-              Icon(
-                Icons.arrow_forward_rounded,
-                size: 14,
-                color: _hovered && !disabled
-                    ? AppColors.primary
-                    : AppColors.muted,
-              ),
-            ],
-          ),
         ),
       ),
     );
@@ -1269,7 +1214,15 @@ class _CoverStack extends StatelessWidget {
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(AppRadius.xl),
                   border: Border.all(color: AppColors.surface, width: 3),
-                  boxShadow: AppShadows.card,
+                  boxShadow: AppColors.isDark
+                      ? AppShadows.card
+                      : [
+                          BoxShadow(
+                            color: AppColors.shadow.withValues(alpha: 0.42),
+                            blurRadius: 14,
+                            offset: const Offset(0, 5),
+                          ),
+                        ],
                 ),
                 child: AlbumArt(
                   size: index == covers.length - 1
@@ -1334,7 +1287,7 @@ class _FmHero extends StatelessWidget {
 
     return GlassSurface(
       radius: AppRadius.xxl,
-      shadows: AppShadows.card,
+      shadows: _heroCardShadows(),
       child: SizedBox(
         height: _heroHeight,
         child: Stack(
