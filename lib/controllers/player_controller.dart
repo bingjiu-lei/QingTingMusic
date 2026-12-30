@@ -387,7 +387,8 @@ class PlayerController extends ChangeNotifier {
     if (!result && currentSong?.id == song.id) {
       currentSong = song;
       duration = song.duration;
-      _hasOpenSource = song.audioUrl.isNotEmpty;
+      _hasOpenSource =
+          song.audioUrl.isNotEmpty || audioService.isPlayingLocalCache;
       isPlaying = wasPlaying;
       _syncProgress();
       if (wasPlaying) unawaited(audioService.play());
@@ -835,7 +836,8 @@ class PlayerController extends ChangeNotifier {
       return;
     }
 
-    if (song.audioUrl.isNotEmpty && _hasOpenSource) {
+    if (_hasOpenSource &&
+        (song.audioUrl.isNotEmpty || audioService.isPlayingLocalCache)) {
       unawaited(audioService.play());
       return;
     }

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qing_ting_music/controllers/music_library_controller.dart';
 import 'package:qing_ting_music/data/music_repository.dart';
 import 'package:qing_ting_music/models/artist_directory.dart';
+import 'package:qing_ting_music/models/personal_fm_batch.dart';
 import 'package:qing_ting_music/models/rank_chart_item.dart';
 import 'package:qing_ting_music/models/lyric.dart';
 import 'package:qing_ting_music/models/music_playlist.dart';
@@ -965,6 +966,21 @@ class _FakeMusicRepository implements MusicRepository {
     int songPoolId = 0,
     int remainSongCount = 0,
   }) async => const [];
+
+  @override
+  Future<PersonalFmBatch> getPersonalFmBatch({
+    String action = 'play',
+    Song? contextSong,
+    int playtimeSeconds = 0,
+    bool isOverplay = false,
+    String mode = 'normal',
+    int songPoolId = 0,
+    int remainSongCount = 0,
+    String? curMark,
+    String? markList,
+    int? newSyncPoint,
+    List<String> hashLikeList = const [],
+  }) async => const PersonalFmBatch(songs: []);
 
   @override
   Future<Song> resolvePlayback(Song song) async => song;

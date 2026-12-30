@@ -1070,8 +1070,7 @@ class _MusicShellState extends State<MusicShell>
   }
 
   Future<void> _playFromQueue(Song song, List<Song> sourceQueue) async {
-    if (playerController.currentSong?.id == song.id &&
-        playerController.isPlaying) {
+    if (playerController.currentSong?.id == song.id) {
       await playerController.togglePlay();
       return;
     }

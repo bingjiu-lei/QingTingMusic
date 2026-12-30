@@ -789,6 +789,40 @@ void main() {
 
     controller.dispose();
   });
+
+  test(
+    'pausing and resuming cached audio does not reopen the source',
+    () async {
+      final audio = _FakeAudioPlayerService()
+        ..cachedResult = (file: File('dummy.mp3'), quality: '320');
+      var resolveCalls = 0;
+      final controller = PlayerController(
+        audioService: audio,
+        resolveSong: (song) async {
+          resolveCalls++;
+          return song.copyWith(audioUrl: 'https://example.com/${song.id}.mp3');
+        },
+      );
+      final song = _song('cached-resume').copyWith(audioUrl: '');
+
+      expect(await controller.playSong(song), isTrue);
+      expect(audio.cachedOpened, hasLength(1));
+      expect(resolveCalls, 0);
+
+      await controller.togglePlay();
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.isPlaying, isFalse);
+
+      await controller.togglePlay();
+      await Future<void>.delayed(Duration.zero);
+      expect(audio.playRequests, 1);
+      expect(audio.pauseRequests, 1);
+      expect(audio.cachedOpened, hasLength(1));
+      expect(resolveCalls, 0);
+
+      controller.dispose();
+    },
+  );
 }
 
 Song _song(String id) => Song(
@@ -819,6 +853,8 @@ class _FakeAudioPlayerService extends AudioPlayerService {
   ({File file, String quality})? cachedResult;
   bool openCachedResult = true;
   bool _playingLocalCache = false;
+  int playRequests = 0;
+  int pauseRequests = 0;
   Object? openError;
   bool _completedState = false;
 
@@ -874,6 +910,18 @@ class _FakeAudioPlayerService extends AudioPlayerService {
     _playingLocalCache = false;
     opened.add(song);
     _playing.add(true);
+  }
+
+  @override
+  Future<void> play() async {
+    playRequests++;
+    _playing.add(true);
+  }
+
+  @override
+  Future<void> pause() async {
+    pauseRequests++;
+    _playing.add(false);
   }
 
   @override
