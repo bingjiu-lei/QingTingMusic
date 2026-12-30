@@ -3,6 +3,7 @@ import '../models/lyric.dart';
 import '../models/search_catalog_item.dart';
 import '../models/music_playlist.dart';
 import '../models/artist_directory.dart';
+import '../models/personal_fm_batch.dart';
 import '../models/rank_chart_item.dart';
 
 abstract interface class MusicRepository {
@@ -28,6 +29,20 @@ abstract interface class MusicRepository {
     String mode = 'normal',
     int songPoolId = 0,
     int remainSongCount = 0,
+  });
+
+  Future<PersonalFmBatch> getPersonalFmBatch({
+    String action = 'play',
+    Song? contextSong,
+    int playtimeSeconds = 0,
+    bool isOverplay = false,
+    String mode = 'normal',
+    int songPoolId = 0,
+    int remainSongCount = 0,
+    String? curMark,
+    String? markList,
+    int? newSyncPoint,
+    List<String> hashLikeList = const [],
   });
 
   Future<List<String>> searchSuggestions(String keyword);

@@ -4,6 +4,7 @@ import '../data/music_repository.dart';
 import 'dart:async';
 
 import '../models/artist_directory.dart';
+import '../models/personal_fm_batch.dart';
 import '../models/rank_chart_item.dart';
 import '../models/song.dart';
 import '../services/app_preferences_service.dart';
@@ -221,6 +222,16 @@ class RecommendationController extends ChangeNotifier {
   int fmSongPoolId = 0;
   int _fmRequestVersion = 0;
   String? _dailyLoadedDate;
+  String _fmMarkList = '';
+  int _fmSyncPoint = 0;
+  final Map<String, String> _fmCurMarks = {};
+  final List<String> _fmLikedHashes = [];
+  final Set<String> _fmSeenKeys = {};
+  final Set<String> _fmDislikedKeys = {};
+  bool _fmHasLoggedIn = false;
+
+  static const int _maxFmSeenKeys = 300;
+  static const int _maxFmCurMarks = 240;
 
   Future<void> loadDaily({bool refresh = false}) async {
     final today = _todayKey();
@@ -247,26 +258,38 @@ class RecommendationController extends ChangeNotifier {
     }
   }
 
-  Future<Song?> startFm({Song? contextSong, String action = 'play'}) async {
+  Future<Song?> startFm({Song? contextSong, String? action}) async {
     if (loadingFm) return null;
     final requestVersion = ++_fmRequestVersion;
+    final effectiveAction =
+        action ?? (!_fmHasLoggedIn || fmSongs.isEmpty ? 'login' : 'play');
     loadingFm = true;
     fmError = null;
     notifyListeners();
     try {
-      final next = await repository.getPersonalFmSongs(
-        action: action,
+      final batch = await repository.getPersonalFmBatch(
+        action: effectiveAction,
         contextSong: contextSong,
         mode: fmMode,
         songPoolId: fmSongPoolId,
         remainSongCount: fmSongs.length,
+        curMark: contextSong == null
+            ? null
+            : _fmCurMarks[_songKey(contextSong)],
+        markList: _fmMarkList.isNotEmpty ? _fmMarkList : null,
+        newSyncPoint: effectiveAction == 'login' && _fmSyncPoint > 0
+            ? _fmSyncPoint
+            : null,
+        hashLikeList: List.unmodifiable(_fmLikedHashes),
       );
       if (requestVersion != _fmRequestVersion) return null;
-      final known = <String>{...fmSongs.map(_songKey)};
-      final additions = next
-          .where((song) => known.add(_songKey(song)))
-          .toList();
-      if (fmSongs.isEmpty || action == 'garbage') {
+      _fmHasLoggedIn = true;
+      _applyFmBatchSync(batch);
+      final additions = _mergeIncomingFmSongs(
+        batch.songs,
+        allowSeenFallback: true,
+      );
+      if (fmSongs.isEmpty || effectiveAction == 'garbage') {
         fmSongs = additions;
       } else {
         fmSongs = [...fmSongs, ...additions];
@@ -288,25 +311,32 @@ class RecommendationController extends ChangeNotifier {
   }
 
   Future<Song?> dislikeFm(Song current, {int playtimeSeconds = 0}) async {
+    final currentKey = _songKey(current);
+    _fmDislikedKeys.add(currentKey);
+    _recordFmSeenKey(currentKey);
     fmSongs = fmSongs.where((song) => song.id != current.id).toList();
     final requestVersion = ++_fmRequestVersion;
     loadingFm = true;
     fmError = null;
     notifyListeners();
     try {
-      final next = await repository.getPersonalFmSongs(
+      final batch = await repository.getPersonalFmBatch(
         action: 'garbage',
         contextSong: current,
         playtimeSeconds: playtimeSeconds,
         mode: fmMode,
         songPoolId: fmSongPoolId,
         remainSongCount: fmSongs.length,
+        curMark: _fmCurMarks[currentKey],
+        markList: _fmMarkList.isNotEmpty ? _fmMarkList : null,
+        hashLikeList: List.unmodifiable(_fmLikedHashes),
       );
       if (requestVersion != _fmRequestVersion) return null;
-      final known = <String>{...fmSongs.map(_songKey)};
-      final additions = next
-          .where((song) => known.add(_songKey(song)))
-          .toList();
+      _applyFmBatchSync(batch);
+      final additions = _mergeIncomingFmSongs(
+        batch.songs,
+        allowSeenFallback: fmSongs.isEmpty,
+      );
       fmSongs = [...fmSongs, ...additions];
       if (fmSongs.isEmpty) fmError = '暂时没有可播放的私人 FM';
       return fmSongs.isEmpty ? null : fmSongs.first;
@@ -324,11 +354,39 @@ class RecommendationController extends ChangeNotifier {
     }
   }
 
+  Future<void> reportFmLikeFeedback(Song song, {required bool liked}) async {
+    if (!isFmSong(song)) return;
+    final hash = song.hash?.trim().toLowerCase() ?? '';
+    if (hash.isNotEmpty) {
+      if (liked) {
+        if (!_fmLikedHashes.contains(hash)) _fmLikedHashes.add(hash);
+      } else {
+        _fmLikedHashes.remove(hash);
+      }
+    }
+    try {
+      final batch = await repository.getPersonalFmBatch(
+        action: liked ? 'click_red' : 'cancel_red',
+        contextSong: song,
+        mode: fmMode,
+        songPoolId: fmSongPoolId,
+        remainSongCount: fmSongs.length,
+        curMark: _fmCurMarks[_songKey(song)],
+        markList: _fmMarkList.isNotEmpty ? _fmMarkList : null,
+        hashLikeList: List.unmodifiable(_fmLikedHashes),
+      );
+      _applyFmBatchSync(batch);
+    } catch (_) {
+      // 红心同步属于推荐画像增强，不打断用户当前操作。
+    }
+  }
+
   Future<Song?> nextFm(Song? current, {bool dislike = false}) async {
     if (current != null) {
       if (dislike) {
         return dislikeFm(current);
       }
+      _recordFmSeenKey(_songKey(current));
       fmSongs = fmSongs.where((song) => song.id != current.id).toList();
       notifyListeners();
     }
@@ -341,13 +399,23 @@ class RecommendationController extends ChangeNotifier {
     fmSongs = const [];
     fmError = null;
     loadingFm = false;
+    _fmHasLoggedIn = false;
     notifyListeners();
-    return startFm();
+    return startFm(action: 'login');
   }
 
   bool isFmSong(Song song) => fmSongs.any((item) => item.id == song.id);
 
-  Future<List<Song>> syncFmPlayback(Song current) async {
+  Future<List<Song>> syncFmPlayback(
+    Song current, {
+    Song? previousSong,
+    int playtimeSeconds = 0,
+    bool isOverplay = false,
+  }) async {
+    _recordFmSeenKey(_songKey(current));
+    if (previousSong != null) {
+      _recordFmSeenKey(_songKey(previousSong));
+    }
     final index = fmSongs.indexWhere((song) => song.id == current.id);
     if (index < 0) return const [];
     if (index > 0) {
@@ -357,21 +425,31 @@ class RecommendationController extends ChangeNotifier {
     if (fmSongs.length > 2 || loadingFm) return const [];
 
     final requestVersion = ++_fmRequestVersion;
+    final contextSong = previousSong ?? current;
     loadingFm = true;
     notifyListeners();
     try {
-      final next = await repository.getPersonalFmSongs(
-        contextSong: current,
+      final batch = await repository.getPersonalFmBatch(
+        action: 'play',
+        contextSong: contextSong,
+        playtimeSeconds: playtimeSeconds,
+        isOverplay: isOverplay,
         mode: fmMode,
         songPoolId: fmSongPoolId,
-        remainSongCount: 0,
+        remainSongCount: fmSongs.length,
+        curMark: _fmCurMarks[_songKey(contextSong)],
+        markList: _fmMarkList.isNotEmpty ? _fmMarkList : null,
+        hashLikeList: List.unmodifiable(_fmLikedHashes),
       );
       if (requestVersion != _fmRequestVersion) return const [];
-      final known = <String>{...fmSongs.map(_songKey)};
-      final additions = next
-          .where((song) => known.add(_songKey(song)))
-          .toList();
-      fmSongs = [...fmSongs, ...additions];
+      _applyFmBatchSync(batch);
+      final additions = _mergeIncomingFmSongs(
+        batch.songs,
+        allowSeenFallback: fmSongs.length <= 1,
+      );
+      if (additions.isNotEmpty) {
+        fmSongs = [...fmSongs, ...additions];
+      }
       return additions;
     } catch (_) {
       return const [];
@@ -388,13 +466,25 @@ class RecommendationController extends ChangeNotifier {
     required int songPoolId,
   }) async {
     if (fmMode == mode && fmSongPoolId == songPoolId) return null;
+    final poolOnlyChange =
+        fmMode == mode && fmSongPoolId != songPoolId && _fmHasLoggedIn;
+    final contextSong = poolOnlyChange && fmSongs.isNotEmpty
+        ? fmSongs.first
+        : null;
     _fmRequestVersion++;
     fmMode = mode;
     fmSongPoolId = songPoolId;
+    _fmMarkList = '';
+    _fmSyncPoint = 0;
+    _fmLikedHashes.clear();
     fmSongs = const [];
     fmError = null;
+    loadingFm = false;
     notifyListeners();
-    return startFm();
+    return startFm(
+      contextSong: contextSong,
+      action: poolOnlyChange ? 'change_song_pool' : 'login',
+    );
   }
 
   void clearAccountState() {
@@ -407,11 +497,88 @@ class RecommendationController extends ChangeNotifier {
     fmError = null;
     fmMode = 'normal';
     fmSongPoolId = 0;
+    _fmMarkList = '';
+    _fmSyncPoint = 0;
+    _fmCurMarks.clear();
+    _fmLikedHashes.clear();
+    _fmSeenKeys.clear();
+    _fmDislikedKeys.clear();
+    _fmHasLoggedIn = false;
     loadingDaily = false;
     loadingFm = false;
     notifyListeners();
   }
 
-  String _songKey(Song song) =>
-      song.hash?.isNotEmpty == true ? song.hash! : song.id;
+  void _applyFmBatchSync(PersonalFmBatch batch) {
+    if (batch.markList.isNotEmpty) {
+      _fmMarkList = batch.markList;
+    }
+    if (batch.syncPoint > 0) {
+      _fmSyncPoint = batch.syncPoint;
+    }
+    if (batch.curMarks.isNotEmpty) {
+      _fmCurMarks.addAll(batch.curMarks);
+      while (_fmCurMarks.length > _maxFmCurMarks) {
+        _fmCurMarks.remove(_fmCurMarks.keys.first);
+      }
+    }
+  }
+
+  List<Song> _mergeIncomingFmSongs(
+    List<Song> incoming, {
+    required bool allowSeenFallback,
+  }) {
+    final queuedKeys = <String>{...fmSongs.map(_songKey)};
+    final strictSeen = <String>{...queuedKeys, ..._fmSeenKeys};
+    final result = <Song>[];
+    for (final song in incoming) {
+      final key = _songKey(song);
+      if (_fmDislikedKeys.contains(key)) continue;
+      if (!strictSeen.add(key)) continue;
+      result.add(song);
+    }
+
+    final effective = result.isEmpty && allowSeenFallback && fmSongs.isEmpty
+        ? _fallbackNonDislikedSongs(incoming, queuedKeys)
+        : result;
+
+    for (final song in effective) {
+      _recordFmSeenKey(_songKey(song));
+    }
+    return effective;
+  }
+
+  List<Song> _fallbackNonDislikedSongs(
+    List<Song> incoming,
+    Set<String> queuedKeys,
+  ) {
+    final seen = <String>{...queuedKeys};
+    final fallback = <Song>[];
+    for (final song in incoming) {
+      final key = _songKey(song);
+      if (_fmDislikedKeys.contains(key)) continue;
+      if (!seen.add(key)) continue;
+      fallback.add(song);
+    }
+    return fallback;
+  }
+
+  void _recordFmSeenKey(String key) {
+    if (key.isEmpty) return;
+    _fmSeenKeys.remove(key);
+    _fmSeenKeys.add(key);
+    if (_fmSeenKeys.length <= _maxFmSeenKeys) return;
+    final queued = fmSongs.map(_songKey).toSet();
+    final iterator = _fmSeenKeys.toList();
+    for (final candidate in iterator) {
+      if (_fmSeenKeys.length <= _maxFmSeenKeys) break;
+      if (queued.contains(candidate)) continue;
+      _fmSeenKeys.remove(candidate);
+    }
+  }
+
+  String _songKey(Song song) {
+    final hash = song.hash?.trim().toLowerCase() ?? '';
+    return hash.isNotEmpty ? hash : song.id;
+  }
 }

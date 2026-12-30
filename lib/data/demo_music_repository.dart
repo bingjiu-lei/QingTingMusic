@@ -4,6 +4,7 @@ import '../models/search_catalog_item.dart';
 import '../models/music_playlist.dart';
 import 'music_repository.dart';
 import '../models/artist_directory.dart';
+import '../models/personal_fm_batch.dart';
 import '../models/rank_chart_item.dart';
 
 class DemoMusicRepository implements MusicRepository {
@@ -131,6 +132,32 @@ class DemoMusicRepository implements MusicRepository {
     int songPoolId = 0,
     int remainSongCount = 0,
   }) async => songs.reversed.toList();
+
+  @override
+  Future<PersonalFmBatch> getPersonalFmBatch({
+    String action = 'play',
+    Song? contextSong,
+    int playtimeSeconds = 0,
+    bool isOverplay = false,
+    String mode = 'normal',
+    int songPoolId = 0,
+    int remainSongCount = 0,
+    String? curMark,
+    String? markList,
+    int? newSyncPoint,
+    List<String> hashLikeList = const [],
+  }) async {
+    final result = await getPersonalFmSongs(
+      action: action,
+      contextSong: contextSong,
+      playtimeSeconds: playtimeSeconds,
+      isOverplay: isOverplay,
+      mode: mode,
+      songPoolId: songPoolId,
+      remainSongCount: remainSongCount,
+    );
+    return PersonalFmBatch(songs: result);
+  }
 
   @override
   Future<List<String>> searchSuggestions(String keyword) async {

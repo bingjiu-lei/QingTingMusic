@@ -8,6 +8,7 @@ import 'package:dio/io.dart';
 
 import '../models/kugou_session.dart';
 import '../models/artist_directory.dart';
+import '../models/personal_fm_batch.dart';
 import '../models/rank_chart_item.dart';
 import '../models/lyric.dart';
 import '../models/music_playlist.dart';
@@ -682,11 +683,7 @@ class KugouApiClient {
   }) async {
     final response = await _get(
       '/rank/audio',
-      queryParameters: {
-        'rankid': rankId,
-        'page': page,
-        'pagesize': pageSize,
-      },
+      queryParameters: {'rankid': rankId, 'page': page, 'pagesize': pageSize},
     );
     final body = _map(response.data);
     final data = _map(body['data']);
@@ -789,8 +786,47 @@ class KugouApiClient {
     String mode = 'normal',
     int songPoolId = 0,
     int remainSongCount = 0,
+    String? curMark,
+    String? markList,
+    int? newSyncPoint,
+    List<String> hashLikeList = const [],
+  }) async {
+    final batch = await getPersonalFmBatch(
+      action: action,
+      contextSong: contextSong,
+      playtimeSeconds: playtimeSeconds,
+      isOverplay: isOverplay,
+      mode: mode,
+      songPoolId: songPoolId,
+      remainSongCount: remainSongCount,
+      curMark: curMark,
+      markList: markList,
+      newSyncPoint: newSyncPoint,
+      hashLikeList: hashLikeList,
+    );
+    return batch.songs;
+  }
+
+  Future<PersonalFmBatch> getPersonalFmBatch({
+    String action = 'play',
+    Song? contextSong,
+    int playtimeSeconds = 0,
+    bool isOverplay = false,
+    String mode = 'normal',
+    int songPoolId = 0,
+    int remainSongCount = 0,
+    String? curMark,
+    String? markList,
+    int? newSyncPoint,
+    List<String> hashLikeList = const [],
   }) async {
     if (!session.isLoggedIn) throw const AuthenticationRequiredException();
+    final trimmedCurMark = curMark?.trim() ?? '';
+    final trimmedMarkList = markList?.trim() ?? '';
+    final normalizedLikes = hashLikeList
+        .map((item) => item.trim().toLowerCase())
+        .where((item) => item.isNotEmpty)
+        .toList();
     final response = await _officialRequest(
       '/recommend/fm',
       method: 'POST',
@@ -804,6 +840,11 @@ class KugouApiClient {
         'mode': mode,
         'song_pool_id': songPoolId,
         'remain_songcnt': remainSongCount,
+        if (trimmedCurMark.isNotEmpty) 'cur_mark': trimmedCurMark,
+        if (trimmedMarkList.isNotEmpty) 'mark_list': trimmedMarkList,
+        if (action == 'login' && (newSyncPoint ?? 0) > 0)
+          'new_sync_point': newSyncPoint,
+        if (normalizedLikes.isNotEmpty) 'hash_like_list': normalizedLikes,
       },
     );
     _throwIfAuthFailed(response.data);
@@ -811,13 +852,38 @@ class KugouApiClient {
     if (_toInt(body['error_code'] ?? body['ErrorCode']) != 0) {
       throw const KugouApiException('私人 FM 暂时不可用，请稍后重试');
     }
-    final data = _map(body['data']);
-    return _deduplicateSongs(
-      _list(data['song_list'])
-          .map(
-            (value) => _songFromCollection(value, liked: false, cloud: false),
-          )
-          .whereType<Song>(),
+    final dataMap = _map(body['data']);
+    final data = dataMap.isNotEmpty ? dataMap : _map(body['info']);
+    final nextMarkList = data['mark_list']?.toString().trim() ?? '';
+    final syncPoint = _toInt(data['sync_point']);
+    final topCurMark = data['cur_mark']?.toString().trim() ?? '';
+    final rawList = _list(data['song_list']);
+    final songs = <Song>[];
+    final curMarks = <String, String>{};
+    for (final value in rawList) {
+      final song = _songFromCollection(value, liked: false, cloud: false);
+      if (song == null) continue;
+      songs.add(song);
+      final itemMap = _map(value);
+      final recInfo = _map(itemMap['rec_song_info']);
+      final itemMark =
+          (recInfo['cur_mark'] ??
+                  recInfo['curMark'] ??
+                  itemMap['cur_mark'] ??
+                  itemMap['curMark'] ??
+                  topCurMark)
+              .toString()
+              .trim();
+      if (itemMark.isNotEmpty) {
+        final hash = song.hash?.trim().toLowerCase() ?? '';
+        curMarks[hash.isNotEmpty ? hash : song.id] = itemMark;
+      }
+    }
+    return PersonalFmBatch(
+      songs: _deduplicateSongs(songs),
+      markList: nextMarkList,
+      syncPoint: syncPoint,
+      curMarks: curMarks,
     );
   }
 

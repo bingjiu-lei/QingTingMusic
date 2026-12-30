@@ -13,7 +13,8 @@ import '../widgets/preparing_dots.dart';
 import '../widgets/rank_picker_dialog.dart';
 import '../widgets/song_panel.dart';
 
-const double _heroHeight = 210;
+const double _recommendationMaxWidth = 1080;
+const double _heroHeight = 198;
 
 class _AlphabetRail extends StatelessWidget {
   const _AlphabetRail({required this.selectedLetter, required this.onSelect});
@@ -430,6 +431,7 @@ class RecommendationPage extends StatelessWidget {
     super.key,
     required this.controller,
     required this.currentSong,
+    required this.isPlaying,
     required this.onPlay,
     required this.onPlayFm,
     required this.onOpenDaily,
@@ -439,6 +441,7 @@ class RecommendationPage extends StatelessWidget {
 
   final RecommendationController controller;
   final Song? currentSong;
+  final bool isPlaying;
   final SongPlayRequest onPlay;
   final SongPlayRequest onPlayFm;
   final VoidCallback onOpenDaily;
@@ -449,47 +452,80 @@ class RecommendationPage extends StatelessWidget {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: controller,
     builder: (context, _) => Padding(
-      padding: const EdgeInsets.fromLTRB(8, 6, 14, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('推荐', style: AppTypography.pageTitle),
-          const SizedBox(height: 6),
-          Text('今天听点喜欢的，也遇见一点新鲜', style: AppTypography.pageSubtitle),
-          const SizedBox(height: 14),
-          GlassTabBar(
-            tabs: const ['个性推荐', '热门歌手'],
-            selectedIndex: controller.selectedTab,
-            onChanged: controller.selectTab,
-            dense: true,
-          ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: SmoothViewSwitcher(
-              duration: const Duration(milliseconds: 175),
-              reverseDuration: const Duration(milliseconds: 75),
-              child: controller.selectedTab == 0
-                  ? KeyedSubtree(
-                      key: const ValueKey('rec-tab-0'),
-                      child: _PersonalRecommendationView(
-                        controller: controller,
-                        currentSong: currentSong,
-                        onPlay: onPlay,
-                        onPlayFm: onPlayFm,
-                        onOpenDaily: onOpenDaily,
-                        onOpenRank: onOpenRank,
+      padding: const EdgeInsets.fromLTRB(12, 8, 14, 8),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: _recommendationMaxWidth),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              LayoutBuilder(
+                builder: (context, headerConstraints) {
+                  final compact = headerConstraints.maxWidth < 560;
+                  final titleBlock = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('推荐', style: AppTypography.pageTitle),
+                      const SizedBox(height: 4),
+                      Text(
+                        '今天听点喜欢的，也遇见一点新鲜',
+                        style: AppTypography.pageSubtitle,
                       ),
-                    )
-                  : KeyedSubtree(
-                      key: const ValueKey('rec-tab-1'),
-                      child: _ArtistDirectoryView(
-                        controller: controller,
-                        onOpenArtist: onOpenArtist,
-                      ),
-                    ),
-            ),
+                    ],
+                  );
+                  final tabs = GlassTabBar(
+                    tabs: const ['个性推荐', '热门歌手'],
+                    selectedIndex: controller.selectedTab,
+                    onChanged: controller.selectTab,
+                    dense: true,
+                  );
+                  if (compact) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [titleBlock, const SizedBox(height: 12), tabs],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(child: titleBlock),
+                      const SizedBox(width: 16),
+                      tabs,
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: SmoothViewSwitcher(
+                  duration: const Duration(milliseconds: 175),
+                  reverseDuration: const Duration(milliseconds: 75),
+                  child: controller.selectedTab == 0
+                      ? KeyedSubtree(
+                          key: const ValueKey('rec-tab-0'),
+                          child: _PersonalRecommendationView(
+                            controller: controller,
+                            currentSong: currentSong,
+                            isPlaying: isPlaying,
+                            onPlay: onPlay,
+                            onPlayFm: onPlayFm,
+                            onOpenDaily: onOpenDaily,
+                            onOpenRank: onOpenRank,
+                          ),
+                        )
+                      : KeyedSubtree(
+                          key: const ValueKey('rec-tab-1'),
+                          child: _ArtistDirectoryView(
+                            controller: controller,
+                            onOpenArtist: onOpenArtist,
+                          ),
+                        ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     ),
   );
@@ -499,6 +535,7 @@ class _PersonalRecommendationView extends StatelessWidget {
   const _PersonalRecommendationView({
     required this.controller,
     required this.currentSong,
+    required this.isPlaying,
     required this.onPlay,
     required this.onPlayFm,
     required this.onOpenDaily,
@@ -507,69 +544,65 @@ class _PersonalRecommendationView extends StatelessWidget {
 
   final RecommendationController controller;
   final Song? currentSong;
+  final bool isPlaying;
   final SongPlayRequest onPlay;
   final SongPlayRequest onPlayFm;
   final VoidCallback onOpenDaily;
   final ValueChanged<RankChartItem> onOpenRank;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => SingleChildScrollView(
-      key: const PageStorageKey('recommendation-personal'),
-      physics: const BouncingScrollPhysics(),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: constraints.maxHeight),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            LayoutBuilder(
-              builder: (context, heroConstraints) {
-                final stacked = heroConstraints.maxWidth < 760;
-                final daily = _DailyHero(
-                  songs: controller.dailySongs,
-                  loading: controller.loadingDaily,
-                  error: controller.dailyError,
-                  onOpen: controller.dailySongs.isEmpty
-                      ? () => controller.loadDaily(refresh: true)
-                      : onOpenDaily,
-                  onPlay: controller.dailySongs.isEmpty
-                      ? () => controller.loadDaily(refresh: true)
-                      : () => onPlay(
-                          controller.dailySongs.first,
-                          controller.dailySongs,
-                        ),
-                );
-                final fm = _FmHero(
-                  controller: controller,
-                  currentSong: currentSong,
-                  onPlay: onPlayFm,
-                );
-                if (stacked) {
-                  return Column(
-                    children: [daily, const SizedBox(height: 14), fm],
-                  );
-                }
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(flex: 11, child: daily),
-                    const SizedBox(width: 14),
-                    Expanded(flex: 9, child: fm),
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 24),
-            _RankPreviewSection(
+  Widget build(BuildContext context) => SingleChildScrollView(
+    key: const PageStorageKey('recommendation-personal'),
+    physics: const BouncingScrollPhysics(),
+    padding: const EdgeInsets.only(top: 4, bottom: 8),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        LayoutBuilder(
+          builder: (context, heroConstraints) {
+            final stacked = heroConstraints.maxWidth < 760;
+            final daily = _DailyHero(
+              songs: controller.dailySongs,
+              loading: controller.loadingDaily,
+              error: controller.dailyError,
+              onOpen: controller.dailySongs.isEmpty
+                  ? () => controller.loadDaily(refresh: true)
+                  : onOpenDaily,
+              onPlayAll: controller.dailySongs.isEmpty
+                  ? () => controller.loadDaily(refresh: true)
+                  : () => onPlay(
+                      controller.dailySongs.first,
+                      controller.dailySongs,
+                    ),
+            );
+            final fm = _FmHero(
               controller: controller,
-              onPlay: onPlay,
-              onOpenRank: onOpenRank,
-            ),
-            const SizedBox(height: 16),
-          ],
+              currentSong: currentSong,
+              isPlaying: isPlaying,
+              onPlay: onPlayFm,
+            );
+            if (stacked) {
+              return Column(children: [daily, const SizedBox(height: 14), fm]);
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: daily),
+                const SizedBox(width: 14),
+                Expanded(child: fm),
+              ],
+            );
+          },
         ),
-      ),
+        const SizedBox(height: 18),
+        _RankPreviewSection(
+          controller: controller,
+          currentSong: currentSong,
+          isPlaying: isPlaying,
+          onPlay: onPlay,
+          onOpenRank: onOpenRank,
+        ),
+      ],
     ),
   );
 }
@@ -577,11 +610,15 @@ class _PersonalRecommendationView extends StatelessWidget {
 class _RankPreviewSection extends StatelessWidget {
   const _RankPreviewSection({
     required this.controller,
+    required this.currentSong,
+    required this.isPlaying,
     required this.onPlay,
     required this.onOpenRank,
   });
 
   final RecommendationController controller;
+  final Song? currentSong;
+  final bool isPlaying;
   final SongPlayRequest onPlay;
   final ValueChanged<RankChartItem> onOpenRank;
 
@@ -621,41 +658,10 @@ class _RankPreviewSection extends StatelessWidget {
                 label: const Text('重试', style: TextStyle(fontSize: 12)),
               )
             else if (rank != null)
-              MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => onOpenRank(rank),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 4,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '查看全部',
-                          style: AppTypography.style(
-                            12.5,
-                            600,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                        const SizedBox(width: 2),
-                        Icon(
-                          Icons.arrow_forward_ios_rounded,
-                          size: 11,
-                          color: AppColors.muted,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+              _TextLinkButton(label: '查看全部', onTap: () => onOpenRank(rank)),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         if (controller.loadingActiveRank && songs.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 24),
@@ -675,60 +681,63 @@ class _RankPreviewSection extends StatelessWidget {
           LayoutBuilder(
             builder: (context, constraints) {
               final width = constraints.maxWidth;
-              final previewSongs = songs.take(4).toList();
-              if (width < 760) {
+              final previewSongs = songs.take(6).toList();
+              if (width < 680) {
                 return Column(
                   children: [
-                    Row(
-                      children: [
-                        for (
-                          var i = 0;
-                          i < 2 && i < previewSongs.length;
-                          i++
-                        ) ...[
-                          if (i > 0) const SizedBox(width: 10),
-                          Expanded(
-                            child: _RankSongCard(
-                              song: previewSongs[i],
-                              onTap: () => onPlay(previewSongs[i], songs),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    if (previewSongs.length > 2) ...[
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          for (
-                            var i = 2;
-                            i < 4 && i < previewSongs.length;
-                            i++
-                          ) ...[
-                            if (i > 2) const SizedBox(width: 10),
-                            Expanded(
-                              child: _RankSongCard(
-                                song: previewSongs[i],
-                                onTap: () => onPlay(previewSongs[i], songs),
-                              ),
-                            ),
-                          ],
-                        ],
+                    for (var i = 0; i < previewSongs.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      _RankSongCard(
+                        index: i + 1,
+                        song: previewSongs[i],
+                        isCurrent: currentSong?.id == previewSongs[i].id,
+                        isPlaying:
+                            currentSong?.id == previewSongs[i].id && isPlaying,
+                        onTap: () => onPlay(previewSongs[i], songs),
                       ),
                     ],
                   ],
                 );
               }
 
-              return Row(
+              final rowCount = (previewSongs.length / 2).ceil();
+              return Column(
                 children: [
-                  for (var i = 0; i < previewSongs.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 10),
-                    Expanded(
-                      child: _RankSongCard(
-                        song: previewSongs[i],
-                        onTap: () => onPlay(previewSongs[i], songs),
-                      ),
+                  for (var row = 0; row < rowCount; row++) ...[
+                    if (row > 0) const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _RankSongCard(
+                            index: row * 2 + 1,
+                            song: previewSongs[row * 2],
+                            isCurrent:
+                                currentSong?.id == previewSongs[row * 2].id,
+                            isPlaying:
+                                currentSong?.id == previewSongs[row * 2].id &&
+                                isPlaying,
+                            onTap: () => onPlay(previewSongs[row * 2], songs),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: row * 2 + 1 < previewSongs.length
+                              ? _RankSongCard(
+                                  index: row * 2 + 2,
+                                  song: previewSongs[row * 2 + 1],
+                                  isCurrent:
+                                      currentSong?.id ==
+                                      previewSongs[row * 2 + 1].id,
+                                  isPlaying:
+                                      currentSong?.id ==
+                                          previewSongs[row * 2 + 1].id &&
+                                      isPlaying,
+                                  onTap: () =>
+                                      onPlay(previewSongs[row * 2 + 1], songs),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                      ],
                     ),
                   ],
                 ],
@@ -810,9 +819,18 @@ class _RankPillSelectorState extends State<_RankPillSelector> {
 }
 
 class _RankSongCard extends StatefulWidget {
-  const _RankSongCard({required this.song, required this.onTap});
+  const _RankSongCard({
+    required this.index,
+    required this.song,
+    required this.isCurrent,
+    required this.isPlaying,
+    required this.onTap,
+  });
 
+  final int index;
   final Song song;
+  final bool isCurrent;
+  final bool isPlaying;
   final VoidCallback onTap;
 
   @override
@@ -823,12 +841,21 @@ class _RankSongCardState extends State<_RankSongCard> {
   bool _hovered = false;
   bool _pressed = false;
 
+  String _formatDuration(Duration duration) {
+    final totalSeconds = duration.inSeconds;
+    final minutes = (totalSeconds ~/ 60).toString().padLeft(2, '0');
+    final seconds = (totalSeconds % 60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = AppColors.isDark;
-    final cardTint = isDark
-        ? (_hovered ? const Color(0xFF1B2432) : AppGlass.surface)
-        : (_hovered ? Colors.white : AppGlass.surface);
+    final isTopThree = widget.index <= 3;
+    final active = widget.isCurrent;
+    final meta = widget.song.album.isNotEmpty
+        ? '${widget.song.artist} · ${widget.song.album}'
+        : widget.song.artist;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -843,84 +870,126 @@ class _RankSongCardState extends State<_RankSongCard> {
         onTapUp: (_) => setState(() => _pressed = false),
         onTapCancel: () => setState(() => _pressed = false),
         onTap: widget.onTap,
-        child: AnimatedScale(
-          scale: _pressed
-              ? 0.98
-              : _hovered
-              ? 1.015
-              : 1.0,
-          duration: const Duration(milliseconds: 90),
-          curve: Curves.easeOutQuad,
-          child: GlassSurface(
-            radius: AppRadius.xl,
-            tint: cardTint,
-            shadows: _hovered ? AppShadows.card : AppShadows.soft,
-            child: SizedBox(
-              height: 72,
-              child: Padding(
-                padding: const EdgeInsets.all(9),
-                child: Row(
-                  children: [
-                    AlbumArt(size: 52, imageUrl: widget.song.coverUrl),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.song.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.style(
-                              13.5,
-                              700,
-                              color: _hovered
-                                  ? AppColors.primaryPressed
-                                  : AppColors.text,
+        child: HoverFloatBuilder(
+          hovered: _hovered && !_pressed,
+          hoverOffsetY: -1.5,
+          hoverScale: 1.008,
+          builder: (context, t) {
+            final hoverBg = Color.alphaBlend(
+              AppColors.primary.withValues(alpha: isDark ? 0.11 : 0.055),
+              AppGlass.surface,
+            );
+            final tint = Color.lerp(AppGlass.surface, hoverBg, t);
+            return GlassSurface(
+              radius: AppRadius.xl,
+              tint: active
+                  ? Color.alphaBlend(
+                      AppColors.primary.withValues(alpha: isDark ? 0.12 : 0.06),
+                      AppGlass.surface,
+                    )
+                  : tint,
+              shadows: t > 0 ? AppShadows.card : AppShadows.soft,
+              child: SizedBox(
+                height: 58,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 24,
+                        child: Text(
+                          widget.index.toString().padLeft(2, '0'),
+                          style:
+                              AppTypography.timeCode(
+                                12.5,
+                                color: isTopThree
+                                    ? AppColors.primary
+                                    : AppColors.faint,
+                              ).copyWith(
+                                fontWeight: isTopThree
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      AlbumArt(size: 42, imageUrl: widget.song.coverUrl),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.song.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.style(
+                                13.5,
+                                active ? 700 : 680,
+                                color: active || _hovered
+                                    ? AppColors.primaryPressed
+                                    : AppColors.text,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            widget.song.artist,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.style(
+                            const SizedBox(height: 2),
+                            Text(
+                              meta,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.style(
+                                11.5,
+                                500,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      if (widget.song.duration > Duration.zero)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: Text(
+                            _formatDuration(widget.song.duration),
+                            style: AppTypography.timeCode(
                               11.5,
-                              500,
-                              color: AppColors.muted,
+                              color: AppColors.faint,
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    AnimatedOpacity(
-                      duration: const Duration(milliseconds: 90),
-                      opacity: _hovered ? 1.0 : 0.45,
-                      child: Container(
-                        width: 28,
-                        height: 28,
-                        decoration: BoxDecoration(
-                          color: _hovered
-                              ? AppColors.primary.withValues(
-                                  alpha: isDark ? 0.20 : 0.12,
-                                )
-                              : Colors.transparent,
-                          shape: BoxShape.circle,
                         ),
-                        child: Icon(
-                          Icons.play_arrow_rounded,
-                          color: AppColors.primary,
-                          size: 20,
+                      AnimatedOpacity(
+                        duration: AppMotion.fast,
+                        opacity: _hovered || active ? 1.0 : 0.42,
+                        child: Container(
+                          width: 26,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            color: _hovered || active
+                                ? AppColors.primary.withValues(
+                                    alpha: isDark ? 0.20 : 0.12,
+                                  )
+                                : Colors.transparent,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            widget.isPlaying
+                                ? Icons.graphic_eq_rounded
+                                : Icons.play_arrow_rounded,
+                            color: AppColors.primary,
+                            size: 18,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
@@ -933,26 +1002,18 @@ class _DailyHero extends StatelessWidget {
     required this.loading,
     required this.error,
     required this.onOpen,
-    required this.onPlay,
+    required this.onPlayAll,
   });
 
   final List<Song> songs;
   final bool loading;
   final String? error;
   final VoidCallback onOpen;
-  final VoidCallback onPlay;
+  final VoidCallback onPlayAll;
 
   @override
   Widget build(BuildContext context) {
     final dark = AppColors.isDark;
-    final aurora = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [
-        AppColors.primary.withValues(alpha: dark ? 0.20 : 0.12),
-        AppColors.accent.withValues(alpha: dark ? 0.14 : 0.08),
-      ],
-    );
     return GlassSurface(
       radius: AppRadius.xxl,
       shadows: AppShadows.card,
@@ -960,61 +1021,55 @@ class _DailyHero extends StatelessWidget {
         height: _heroHeight,
         child: Stack(
           children: [
-            Positioned.fill(
-              child: DecoratedBox(decoration: BoxDecoration(gradient: aurora)),
-            ),
             Positioned(
-              right: -38,
-              top: -64,
+              right: -46,
+              top: -62,
               child: _AuroraBlob(
-                size: 190,
+                size: 168,
                 color: AppColors.primary,
-                alpha: dark ? 0.16 : 0.10,
-              ),
-            ),
-            Positioned(
-              left: -46,
-              bottom: -78,
-              child: _AuroraBlob(
-                size: 170,
-                color: AppColors.accent,
-                alpha: dark ? 0.12 : 0.08,
+                alpha: dark ? 0.10 : 0.06,
               ),
             ),
             Row(
               children: [
                 Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(22, 20, 8, 20),
+                    padding: const EdgeInsets.fromLTRB(20, 16, 8, 16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
-                            _DateBadge(),
+                            const _DateBadge(),
                             const SizedBox(width: 12),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '每日推荐',
-                                  style: AppTypography.style(
-                                    19,
-                                    780,
-                                    color: AppColors.text,
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '每日推荐',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.style(
+                                      19,
+                                      780,
+                                      color: AppColors.text,
+                                    ),
                                   ),
-                                ),
-                                Text(
-                                  songs.isEmpty
-                                      ? '每天为你更新'
-                                      : '${songs.length} 首 · 为你定制',
-                                  style: AppTypography.style(
-                                    12,
-                                    600,
-                                    color: AppColors.muted,
+                                  Text(
+                                    songs.isEmpty
+                                        ? '每天为你更新'
+                                        : '${songs.length} 首 · 为你定制',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.style(
+                                      12,
+                                      600,
+                                      color: AppColors.muted,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ],
                         ),
@@ -1024,26 +1079,25 @@ class _DailyHero extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTypography.style(
-                            12,
+                            12.5,
                             500,
-                            color: AppColors.muted,
+                            color: error == null
+                                ? AppColors.muted
+                                : AppColors.danger,
                           ),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 10),
                         Row(
                           children: [
                             _GlassRoundButton(
-                              loading: loading,
+                              loading: loading && songs.isEmpty,
+                              size: 40,
                               tooltip: '播放每日推荐',
-                              onPressed: onPlay,
+                              onPressed: onPlayAll,
                             ),
-                            const SizedBox(width: 8),
-                            _GlassRoundButton(
-                              loading: loading,
-                              filled: false,
-                              size: 36,
-                              icon: Icons.arrow_forward_rounded,
-                              tooltip: '查看歌单',
+                            const SizedBox(width: 10),
+                            _DailyListButton(
+                              loading: loading && songs.isEmpty,
                               onPressed: onOpen,
                             ),
                           ],
@@ -1052,10 +1106,79 @@ class _DailyHero extends StatelessWidget {
                     ),
                   ),
                 ),
-                SizedBox(width: 168, child: _CoverStack(songs: songs)),
+                SizedBox(width: 152, child: _CoverStack(songs: songs)),
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DailyListButton extends StatefulWidget {
+  const _DailyListButton({required this.loading, required this.onPressed});
+
+  final bool loading;
+  final VoidCallback onPressed;
+
+  @override
+  State<_DailyListButton> createState() => _DailyListButtonState();
+}
+
+class _DailyListButtonState extends State<_DailyListButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = AppColors.isDark;
+    final disabled = widget.loading;
+    return MouseRegion(
+      cursor: disabled ? MouseCursor.defer : SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: disabled ? null : widget.onPressed,
+        child: AnimatedContainer(
+          duration: AppMotion.fast,
+          curve: AppMotion.curve,
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            color: _hovered && !disabled
+                ? AppColors.primary.withValues(alpha: isDark ? 0.16 : 0.10)
+                : AppGlass.surfaceSoft.withValues(alpha: isDark ? 0.52 : 0.66),
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+            border: Border.all(
+              color: _hovered && !disabled
+                  ? AppColors.primary.withValues(alpha: isDark ? 0.36 : 0.24)
+                  : AppGlass.border.withValues(alpha: isDark ? 0.55 : 0.72),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '查看歌单',
+                style: AppTypography.style(
+                  12.5,
+                  650,
+                  color: _hovered && !disabled
+                      ? AppColors.primaryPressed
+                      : AppColors.text,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.arrow_forward_rounded,
+                size: 14,
+                color: _hovered && !disabled
+                    ? AppColors.primary
+                    : AppColors.muted,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1069,18 +1192,14 @@ class _DateBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = AppColors.isDark;
     return Container(
-      width: 44,
-      height: 44,
+      width: 42,
+      height: 42,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: isDark
-            ? AppColors.primary.withValues(alpha: 0.18)
-            : AppColors.primary.withValues(alpha: 0.10),
+        color: AppColors.primary.withValues(alpha: isDark ? 0.18 : 0.10),
         borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(
-          color: isDark
-              ? AppColors.primary.withValues(alpha: 0.35)
-              : AppColors.primary.withValues(alpha: 0.22),
+          color: AppColors.primary.withValues(alpha: isDark ? 0.35 : 0.22),
           width: 1,
         ),
       ),
@@ -1123,6 +1242,7 @@ class _AuroraBlob extends StatelessWidget {
 
 class _CoverStack extends StatelessWidget {
   const _CoverStack({required this.songs});
+
   final List<Song> songs;
 
   @override
@@ -1133,7 +1253,7 @@ class _CoverStack extends StatelessWidget {
         child: Icon(
           Icons.wb_sunny_rounded,
           color: AppColors.primary.withValues(alpha: 0.42),
-          size: 72,
+          size: 68,
         ),
       );
     }
@@ -1142,9 +1262,9 @@ class _CoverStack extends StatelessWidget {
       children: [
         for (var index = 0; index < covers.length; index++)
           Transform.translate(
-            offset: Offset((index - 1) * 24, (index - 1).abs() * 7),
+            offset: Offset((index - 1) * 18, (index - 1).abs() * 5),
             child: Transform.rotate(
-              angle: (index - 1) * 0.09,
+              angle: (index - 1) * 0.085,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(AppRadius.xl),
@@ -1153,8 +1273,8 @@ class _CoverStack extends StatelessWidget {
                 ),
                 child: AlbumArt(
                   size: index == covers.length - 1
-                      ? 100
-                      : (index == 1 ? 104 : 92),
+                      ? 90
+                      : (index == 1 ? 92 : 84),
                   imageUrl: covers[index].coverUrl,
                 ),
               ),
@@ -1169,13 +1289,19 @@ class _FmHero extends StatelessWidget {
   const _FmHero({
     required this.controller,
     required this.currentSong,
+    required this.isPlaying,
     required this.onPlay,
   });
 
-  static const _modes = ['normal', 'small', 'peak'];
+  static const _presets = [
+    (label: '红心', mode: 'normal', pool: 0),
+    (label: '小众', mode: 'small', pool: 1),
+    (label: '探索', mode: 'normal', pool: 2),
+  ];
 
   final RecommendationController controller;
   final Song? currentSong;
+  final bool isPlaying;
   final SongPlayRequest onPlay;
 
   Song? get _displaySong {
@@ -1185,10 +1311,27 @@ class _FmHero extends StatelessWidget {
     return controller.fmSongs.isEmpty ? null : controller.fmSongs.first;
   }
 
+  int get _selectedPresetIndex {
+    if (controller.fmMode == 'small') return 1;
+    if (controller.fmSongPoolId == 2) return 2;
+    return 0;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final dark = AppColors.isDark;
     final song = _displaySong;
-    final modeIndex = _modes.indexOf(controller.fmMode);
+    final isThisFmPlaying =
+        song != null && currentSong?.id == song.id && isPlaying;
+    final trackMeta = controller.loadingFm
+        ? '正在为你匹配下一首…'
+        : controller.fmError ??
+              (song != null
+                  ? (song.album.isNotEmpty
+                        ? '${song.artist} · ${song.album}'
+                        : song.artist)
+                  : '开启属于你的私人电台');
+
     return GlassSurface(
       radius: AppRadius.xxl,
       shadows: AppShadows.card,
@@ -1197,119 +1340,144 @@ class _FmHero extends StatelessWidget {
         child: Stack(
           children: [
             Positioned(
-              right: -44,
-              top: -56,
+              right: -46,
+              top: -62,
               child: _AuroraBlob(
-                size: 160,
-                color: AppColors.accent,
-                alpha: AppColors.isDark ? 0.12 : 0.08,
+                size: 168,
+                color: AppColors.primary,
+                alpha: dark ? 0.10 : 0.06,
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          AlbumArt(
-                            size: 78,
-                            emphasized: song != null,
-                            imageUrl: song?.coverUrl,
-                          ),
-                          Positioned(
-                            right: -4,
-                            bottom: -4,
-                            child: Container(
-                              width: 24,
-                              height: 24,
-                              decoration: BoxDecoration(
-                                color: AppColors.accentSoft,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: AppColors.surface,
-                                  width: 2,
-                                ),
-                              ),
-                              child: Icon(
-                                Icons.radio_rounded,
-                                size: 14,
-                                color: AppColors.accent,
-                              ),
-                            ),
-                          ),
-                        ],
+                      Icon(
+                        Icons.radio_rounded,
+                        size: 18,
+                        color: AppColors.primary,
                       ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      const SizedBox(width: 8),
+                      Text(
+                        '私人 FM',
+                        style: AppTypography.style(
+                          19,
+                          780,
+                          color: AppColors.text,
+                        ),
+                      ),
+                      const Spacer(),
+                      IgnorePointer(
+                        ignoring: controller.loadingFm,
+                        child: AnimatedOpacity(
+                          duration: AppMotion.fast,
+                          curve: AppMotion.curve,
+                          opacity: controller.loadingFm ? 0.6 : 1.0,
+                          child: GlassTabBar(
+                            dense: true,
+                            tabs: const ['红心', '小众', '探索'],
+                            selectedIndex: _selectedPresetIndex,
+                            onChanged: (index) =>
+                                unawaited(_selectPreset(index)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Stack(
+                          clipBehavior: Clip.none,
                           children: [
-                            Text(
-                              '私人 FM',
-                              style: AppTypography.style(
-                                19,
-                                780,
-                                color: AppColors.text,
-                              ),
+                            AlbumArt(
+                              size: 80,
+                              emphasized: song != null,
+                              imageUrl: song?.coverUrl,
                             ),
-                            const SizedBox(height: 3),
-                            Text(
-                              song?.title ?? '等待你的第一首歌',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.style(
-                                13,
-                                700,
-                                color: AppColors.text,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              controller.loadingFm
-                                  ? '正在寻找下一首…'
-                                  : controller.fmError ??
-                                        song?.artist ??
-                                        '选择频道与偏好后开始',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.style(
-                                11,
-                                500,
-                                color: controller.fmError == null
-                                    ? AppColors.muted
-                                    : AppColors.danger,
+                            Positioned(
+                              right: -4,
+                              bottom: -4,
+                              child: Container(
+                                width: 24,
+                                height: 24,
+                                decoration: BoxDecoration(
+                                  color: AppColors.selected,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: AppColors.surface,
+                                    width: 2,
+                                  ),
+                                ),
+                                child: Icon(
+                                  Icons.graphic_eq_rounded,
+                                  size: 13,
+                                  color: AppColors.primary,
+                                ),
                               ),
                             ),
                           ],
                         ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                song?.title ?? '等待你的第一首歌',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.style(
+                                  15.5,
+                                  720,
+                                  color: AppColors.text,
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                trackMeta,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.style(
+                                  12,
+                                  500,
+                                  color: controller.fmError == null
+                                      ? AppColors.muted
+                                      : AppColors.danger,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      _GlassRoundButton(
+                        loading: controller.loadingFm && song == null,
+                        size: 40,
+                        icon: isThisFmPlaying
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                        tooltip: isThisFmPlaying ? '暂停私人 FM' : '播放私人 FM',
+                        onPressed: () => unawaited(_playCurrent()),
                       ),
+                      const SizedBox(width: 8),
                       _GlassRoundButton(
                         loading: controller.loadingFm,
-                        tooltip: '重新获取并播放私人 FM',
-                        onPressed: () => unawaited(_play()),
+                        filled: false,
+                        size: 34,
+                        icon: Icons.skip_next_rounded,
+                        tooltip: '换一首',
+                        onPressed: () => unawaited(_nextTrack()),
                       ),
                     ],
-                  ),
-                  const Spacer(),
-                  _FmProfileRow(
-                    label: '频道',
-                    tabs: const ['红心', '小众', '速览'],
-                    selectedIndex: modeIndex < 0 ? 0 : modeIndex,
-                    loading: controller.loadingFm,
-                    onChanged: (index) =>
-                        unawaited(_change(mode: _modes[index])),
-                  ),
-                  const SizedBox(height: 8),
-                  _FmProfileRow(
-                    label: '偏好',
-                    tabs: const ['口味', '风格', '探索'],
-                    selectedIndex: controller.fmSongPoolId.clamp(0, 2),
-                    loading: controller.loadingFm,
-                    onChanged: (index) => unawaited(_change(pool: index)),
                   ),
                 ],
               ),
@@ -1320,60 +1488,78 @@ class _FmHero extends StatelessWidget {
     );
   }
 
-  Future<void> _change({String? mode, int? pool}) async {
+  Future<void> _selectPreset(int index) async {
+    final preset = _presets[index];
     final song = await controller.selectFmProfile(
-      mode: mode ?? controller.fmMode,
-      songPoolId: pool ?? controller.fmSongPoolId,
+      mode: preset.mode,
+      songPoolId: preset.pool,
     );
     if (song != null) onPlay(song, controller.fmSongs);
   }
 
-  Future<void> _play() async {
-    final song = await controller.restartFm();
+  Future<void> _playCurrent() async {
+    final current = _displaySong;
+    if (current != null) {
+      onPlay(current, controller.fmSongs);
+      return;
+    }
+    final song = await controller.startFm();
     if (song != null) onPlay(song, controller.fmSongs);
+  }
+
+  Future<void> _nextTrack() async {
+    final current = _displaySong;
+    final next = controller.fmSongs.length > 1
+        ? await controller.nextFm(current)
+        : await controller.restartFm();
+    if (next != null) onPlay(next, controller.fmSongs);
   }
 }
 
-class _FmProfileRow extends StatelessWidget {
-  const _FmProfileRow({
-    required this.label,
-    required this.tabs,
-    required this.selectedIndex,
-    required this.loading,
-    required this.onChanged,
-  });
+class _TextLinkButton extends StatefulWidget {
+  const _TextLinkButton({required this.label, required this.onTap});
 
   final String label;
-  final List<String> tabs;
-  final int selectedIndex;
-  final bool loading;
-  final ValueChanged<int> onChanged;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      SizedBox(
-        width: 34,
-        child: Text(
-          label,
-          style: AppTypography.style(11, 600, color: AppColors.faint),
+  State<_TextLinkButton> createState() => _TextLinkButtonState();
+}
+
+class _TextLinkButtonState extends State<_TextLinkButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    cursor: SystemMouseCursors.click,
+    onEnter: (_) => setState(() => _hovered = true),
+    onExit: (_) => setState(() => _hovered = false),
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              widget.label,
+              style: AppTypography.style(
+                12.5,
+                600,
+                color: _hovered ? AppColors.primaryPressed : AppColors.muted,
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 15,
+              color: _hovered ? AppColors.primary : AppColors.muted,
+            ),
+          ],
         ),
       ),
-      IgnorePointer(
-        ignoring: loading,
-        child: AnimatedOpacity(
-          duration: AppMotion.fast,
-          curve: AppMotion.curve,
-          opacity: loading ? 0.6 : 1,
-          child: GlassTabBar(
-            dense: true,
-            tabs: tabs,
-            selectedIndex: selectedIndex,
-            onChanged: onChanged,
-          ),
-        ),
-      ),
-    ],
+    ),
   );
 }
 
@@ -1408,7 +1594,7 @@ class _GlassRoundButton extends StatelessWidget {
         iconColor: Colors.white,
         hoverIconColor: Colors.white,
         shadowColor: AppColors.primary,
-        alwaysGlow: true,
+        alwaysGlow: !loading,
         scaleFactor: 1.08,
         child: loading ? const PreparingDots(color: Colors.white) : null,
       );
@@ -1420,7 +1606,7 @@ class _GlassRoundButton extends StatelessWidget {
       onPressed: loading ? null : onPressed,
       size: size,
       iconSize: size * 0.55,
-      iconColor: AppColors.primary,
+      iconColor: loading ? AppColors.faint : AppColors.primary,
       hoverIconColor: AppColors.primary,
       shadowColor: AppColors.primary,
       scaleFactor: 1.08,

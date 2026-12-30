@@ -309,6 +309,25 @@ MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDIAG7QOELSYoIJvTFJhMpe1s/gbjDJX51HBNnEl5HX
           if ((body['songid']?.toString() ?? '').isNotEmpty)
             'songid': body['songid'],
           if ((body['playtime'] as int? ?? 0) > 0) 'playtime': body['playtime'],
+          if ((body['cur_mark']?.toString().trim() ?? '').isNotEmpty)
+            'cur_mark': body['cur_mark'].toString().trim(),
+          if ((body['mark_list']?.toString().trim() ?? '').isNotEmpty)
+            'mark_list': body['mark_list'].toString().trim(),
+          if ((body['action'] ?? 'play') == 'login' &&
+              _toInt(body['new_sync_point']) > 0)
+            'new_sync_point': _toInt(body['new_sync_point']),
+          if (body['hash_like_list'] is List)
+            if ((body['hash_like_list'] as List)
+                .map((item) => item.toString().trim())
+                .where((item) => item.isNotEmpty)
+                .isNotEmpty)
+              'hash_like_list': (body['hash_like_list'] as List)
+                  .map((item) => item.toString().trim())
+                  .where((item) => item.isNotEmpty)
+                  .join('-'),
+          if (body['hash_like_list'] is String &&
+              (body['hash_like_list'] as String).trim().isNotEmpty)
+            'hash_like_list': (body['hash_like_list'] as String).trim(),
         },
         headers: {'x-router': 'persnfm.service.kugou.com'},
       ),

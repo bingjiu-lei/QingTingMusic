@@ -7,6 +7,7 @@ import '../services/bilibili_service.dart';
 import '../services/netease_service.dart';
 import 'music_repository.dart';
 import '../models/artist_directory.dart';
+import '../models/personal_fm_batch.dart';
 import '../models/rank_chart_item.dart';
 
 class KugouMusicRepository implements MusicRepository {
@@ -14,8 +15,8 @@ class KugouMusicRepository implements MusicRepository {
     this.apiClient, {
     BilibiliService? bilibiliService,
     NeteaseService? neteaseService,
-  })  : bilibiliService = bilibiliService ?? BilibiliService(),
-        neteaseService = neteaseService ?? NeteaseService();
+  }) : bilibiliService = bilibiliService ?? BilibiliService(),
+       neteaseService = neteaseService ?? NeteaseService();
 
   final KugouApiClient apiClient;
   final BilibiliService bilibiliService;
@@ -68,6 +69,35 @@ class KugouMusicRepository implements MusicRepository {
       mode: mode,
       songPoolId: songPoolId,
       remainSongCount: remainSongCount,
+    );
+  }
+
+  @override
+  Future<PersonalFmBatch> getPersonalFmBatch({
+    String action = 'play',
+    Song? contextSong,
+    int playtimeSeconds = 0,
+    bool isOverplay = false,
+    String mode = 'normal',
+    int songPoolId = 0,
+    int remainSongCount = 0,
+    String? curMark,
+    String? markList,
+    int? newSyncPoint,
+    List<String> hashLikeList = const [],
+  }) {
+    return apiClient.getPersonalFmBatch(
+      action: action,
+      contextSong: contextSong,
+      playtimeSeconds: playtimeSeconds,
+      isOverplay: isOverplay,
+      mode: mode,
+      songPoolId: songPoolId,
+      remainSongCount: remainSongCount,
+      curMark: curMark,
+      markList: markList,
+      newSyncPoint: newSyncPoint,
+      hashLikeList: hashLikeList,
     );
   }
 
