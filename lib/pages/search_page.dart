@@ -852,86 +852,107 @@ class _SearchResultsState extends State<_SearchResults> {
             onChanged: (index) =>
                 controller.selectCategory(_availableCategories[index]),
           ),
-          if (controller.category == SearchCategory.bilibili) ...[
-            const SizedBox(height: 8),
-            GlassTabBar(
-              dense: true,
-              tabs: [for (final s in OtherSourceSubCategory.values) s.label],
-              selectedIndex: OtherSourceSubCategory.values.indexOf(
-                controller.otherSource,
-              ),
-              onChanged: (index) => controller.selectOtherSource(
-                OtherSourceSubCategory.values[index],
-              ),
-            ),
-          ],
           const SizedBox(height: 4),
           Expanded(
-            child: ClipRect(
-              child: Stack(
-                children: [
-                  Builder(
-                    builder: (context) {
-                      final bodyState =
-                          (controller.isLoading && !_hasVisibleData())
-                          ? 'loading'
-                          : (controller.errorText != null ? 'error' : 'data');
-                      final bodyChild = KeyedSubtree(
-                        key: ValueKey(
-                          'search-cat-${controller.category.name}-${controller.otherSource.name}-$bodyState',
+            child: SmoothViewSwitcher(
+              duration: const Duration(milliseconds: 165),
+              reverseDuration: const Duration(milliseconds: 70),
+              beginOffset: const Offset(0, 0.006),
+              child: controller.category == SearchCategory.bilibili
+                  ? Column(
+                      key: const ValueKey('search-tab-bilibili'),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SizedBox(height: 4),
+                        GlassTabBar(
+                          dense: true,
+                          tabs: [
+                            for (final s in OtherSourceSubCategory.values)
+                              s.label,
+                          ],
+                          selectedIndex: OtherSourceSubCategory.values.indexOf(
+                            controller.otherSource,
+                          ),
+                          onChanged: (index) => controller.selectOtherSource(
+                            OtherSourceSubCategory.values[index],
+                          ),
                         ),
-                        child: _body(),
-                      );
-                      return SmoothViewSwitcher(
-                        duration: const Duration(milliseconds: 165),
-                        reverseDuration: const Duration(milliseconds: 70),
-                        beginOffset: const Offset(0, 0.006),
-                        child: _hasVisibleData()
-                            ? ShaderMask(
-                                key: ValueKey(
-                                  'search-mask-${controller.category.name}-${controller.otherSource.name}',
-                                ),
-                                blendMode: BlendMode.dstIn,
-                                shaderCallback: (bounds) =>
-                                    const LinearGradient(
-                                      begin: Alignment.topCenter,
-                                      end: Alignment.bottomCenter,
-                                      colors: [
-                                        Colors.transparent,
-                                        Colors.white,
-                                        Colors.white,
-                                        Colors.transparent,
-                                      ],
-                                      stops: [0, 0.022, 0.965, 1],
-                                    ).createShader(bounds),
-                                child: bodyChild,
-                              )
-                            : bodyChild,
-                      );
-                    },
-                  ),
-                  if (controller.isLoading && _hasVisibleData())
-                    const Positioned(
-                      left: 0,
-                      right: 0,
-                      top: 0,
-                      child: LinearProgressIndicator(minHeight: 2),
+                        const SizedBox(height: 4),
+                        Expanded(child: _resultsBodyStack()),
+                      ],
+                    )
+                  : KeyedSubtree(
+                      key: ValueKey('search-tab-${controller.category.name}'),
+                      child: _resultsBodyStack(),
                     ),
-                  if (controller.category == SearchCategory.song ||
-                      controller.category == SearchCategory.bilibili ||
-                      controller.category == SearchCategory.mv)
-                    ListScrollActions(
-                      controller: _scrollController,
-                      currentIndex: _currentIndex,
-                      itemExtent: 59.0,
-                      scrollPadding: controller.matchedArtist != null
-                          ? 8.0 + _MatchedArtistStrip.totalExtent
-                          : 8.0,
-                    ),
-                ],
-              ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _resultsBodyStack() {
+    final controller = widget.controller;
+    return ClipRect(
+      child: Stack(
+        children: [
+          Builder(
+            builder: (context) {
+              final bodyState = (controller.isLoading && !_hasVisibleData())
+                  ? 'loading'
+                  : (controller.errorText != null ? 'error' : 'data');
+              final bodyChild = KeyedSubtree(
+                key: ValueKey(
+                  'search-cat-${controller.category.name}-${controller.otherSource.name}-$bodyState',
+                ),
+                child: _body(),
+              );
+              return SmoothViewSwitcher(
+                duration: const Duration(milliseconds: 165),
+                reverseDuration: const Duration(milliseconds: 70),
+                beginOffset: const Offset(0, 0.006),
+                child: _hasVisibleData()
+                    ? ShaderMask(
+                        key: ValueKey(
+                          'search-mask-${controller.category.name}-${controller.otherSource.name}',
+                        ),
+                        blendMode: BlendMode.dstIn,
+                        shaderCallback: (bounds) => const LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.transparent,
+                            Colors.white,
+                            Colors.white,
+                            Colors.transparent,
+                          ],
+                          stops: [0, 0.022, 0.965, 1],
+                        ).createShader(bounds),
+                        child: bodyChild,
+                      )
+                    : bodyChild,
+              );
+            },
+          ),
+          if (controller.isLoading && _hasVisibleData())
+            const Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
+          if (controller.category == SearchCategory.song ||
+              controller.category == SearchCategory.bilibili ||
+              controller.category == SearchCategory.mv)
+            ListScrollActions(
+              controller: _scrollController,
+              currentIndex: _currentIndex,
+              itemExtent: 59.0,
+              scrollPadding: controller.matchedArtist != null
+                  ? 8.0 + _MatchedArtistStrip.totalExtent
+                  : 8.0,
+            ),
         ],
       ),
     );
