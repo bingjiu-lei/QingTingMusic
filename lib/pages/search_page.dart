@@ -9,6 +9,7 @@ import '../controllers/music_search_controller.dart';
 import '../models/search_catalog_item.dart';
 import '../models/song.dart';
 import '../theme/app_theme.dart';
+import '../widgets/album_art.dart';
 import '../widgets/glass.dart';
 import '../widgets/list_scroll_actions.dart';
 import '../widgets/search_catalog_list.dart';
@@ -1126,7 +1127,6 @@ class _MatchedArtistStripState extends State<_MatchedArtistStrip> {
   @override
   Widget build(BuildContext context) {
     final isDark = AppColors.isDark;
-    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     final artist = widget.artist;
 
     return Padding(
@@ -1200,29 +1200,20 @@ class _MatchedArtistStripState extends State<_MatchedArtistStrip> {
                     ClipOval(
                       child: Transform.scale(
                         scale: 1.0 + 0.03 * t,
-                        child: Container(
+                        child: SizedBox(
                           width: 38,
                           height: 38,
-                          color: AppColors.surfaceMuted,
-                          child:
-                              (artist.imageUrl == null ||
-                                  artist.imageUrl!.isEmpty)
-                              ? Icon(
-                                  Icons.person_rounded,
-                                  color: AppColors.muted,
-                                  size: 20,
-                                )
-                              : Image.network(
-                                  artist.imageUrl!,
-                                  fit: BoxFit.cover,
-                                  cacheWidth: (38 * pixelRatio).round(),
-                                  gaplessPlayback: true,
-                                  errorBuilder: (_, _, _) => Icon(
-                                    Icons.person_rounded,
-                                    color: AppColors.muted,
-                                    size: 20,
-                                  ),
-                                ),
+                          child: CoverThumbnail(
+                            imageUrl: artist.imageUrl,
+                            fallback: ColoredBox(
+                              color: AppColors.surfaceMuted,
+                              child: Icon(
+                                Icons.person_rounded,
+                                color: AppColors.muted,
+                                size: 20,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),

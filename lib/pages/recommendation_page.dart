@@ -338,7 +338,6 @@ class _ArtistTileState extends State<_ArtistTile> {
   @override
   Widget build(BuildContext context) {
     final isDark = AppColors.isDark;
-    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     final artist = widget.artist;
 
     return MouseRegion(
@@ -385,29 +384,20 @@ class _ArtistTileState extends State<_ArtistTile> {
                   ClipOval(
                     child: Transform.scale(
                       scale: 1.0 + 0.03 * t,
-                      child: Container(
+                      child: SizedBox(
                         width: 46,
                         height: 46,
-                        color: AppColors.surfaceMuted,
-                        child:
-                            (artist.imageUrl == null ||
-                                artist.imageUrl!.isEmpty)
-                            ? Icon(
-                                Icons.person_rounded,
-                                color: AppColors.muted,
-                                size: 24,
-                              )
-                            : Image.network(
-                                artist.imageUrl!,
-                                fit: BoxFit.cover,
-                                cacheWidth: (46 * pixelRatio).round(),
-                                gaplessPlayback: true,
-                                errorBuilder: (_, _, _) => Icon(
-                                  Icons.person_rounded,
-                                  color: AppColors.muted,
-                                  size: 24,
-                                ),
-                              ),
+                        child: CoverThumbnail(
+                          imageUrl: artist.imageUrl,
+                          fallback: ColoredBox(
+                            color: AppColors.surfaceMuted,
+                            child: Icon(
+                              Icons.person_rounded,
+                              color: AppColors.muted,
+                              size: 24,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),

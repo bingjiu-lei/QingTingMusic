@@ -767,7 +767,6 @@ class _CatalogGridTileState extends State<_CatalogGridTile> {
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
-    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     final isDark = AppColors.isDark;
 
     return MouseRegion(
@@ -815,18 +814,19 @@ class _CatalogGridTileState extends State<_CatalogGridTile> {
                     borderRadius: BorderRadius.circular(AppRadius.sm),
                     child: Transform.scale(
                       scale: 1.0 + 0.03 * t,
-                      child: Container(
+                      child: SizedBox(
                         width: 50,
                         height: 50,
-                        color: AppColors.surfaceMuted,
-                        child: item.imageUrl == null
-                            ? Icon(Icons.album_rounded, color: AppColors.muted)
-                            : Image.network(
-                                item.imageUrl!,
-                                fit: BoxFit.cover,
-                                cacheWidth: (50 * pixelRatio).round(),
-                                gaplessPlayback: true,
-                              ),
+                        child: CoverThumbnail(
+                          imageUrl: item.imageUrl,
+                          fallback: ColoredBox(
+                            color: AppColors.surfaceMuted,
+                            child: Icon(
+                              Icons.album_rounded,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -950,7 +950,6 @@ class _FacetGridTileState extends State<_FacetGridTile> {
   @override
   Widget build(BuildContext context) {
     final isDark = AppColors.isDark;
-    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     final clickable = widget.onTap != null;
     final song = widget.song;
 
@@ -1001,19 +1000,26 @@ class _FacetGridTileState extends State<_FacetGridTile> {
                     ),
                     child: Transform.scale(
                       scale: 1.0 + 0.03 * t,
-                      child: Container(
+                      child: SizedBox(
                         width: 50,
                         height: 50,
-                        color: AppColors.surfaceMuted,
                         child: widget.artists
-                            ? Icon(Icons.person_rounded, color: AppColors.muted)
-                            : song.coverUrl == null
-                            ? Icon(Icons.album_rounded, color: AppColors.muted)
-                            : Image.network(
-                                song.coverUrl!,
-                                fit: BoxFit.cover,
-                                cacheWidth: (50 * pixelRatio).round(),
-                                gaplessPlayback: true,
+                            ? ColoredBox(
+                                color: AppColors.surfaceMuted,
+                                child: Icon(
+                                  Icons.person_rounded,
+                                  color: AppColors.muted,
+                                ),
+                              )
+                            : CoverThumbnail(
+                                imageUrl: song.coverUrl,
+                                fallback: ColoredBox(
+                                  color: AppColors.surfaceMuted,
+                                  child: Icon(
+                                    Icons.album_rounded,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
                               ),
                       ),
                     ),

@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../utils/cover_image_url.dart';
+
 class CoverPaletteService {
   CoverPaletteService._();
 
@@ -25,11 +27,15 @@ class CoverPaletteService {
     }
     return _byteInFlight.putIfAbsent(cleanUrl, () async {
       try {
-        final data = await NetworkAssetBundle(
-          Uri.parse(cleanUrl),
-        ).load(cleanUrl).timeout(const Duration(seconds: 8));
-        final bytes = data.buffer.asUint8List();
-        if (bytes.isEmpty) return null;
+        final thumbUrl = CoverImageUrl.resolve(
+          cleanUrl,
+          tier: CoverImageTier.thumbnail,
+        );
+        Uint8List? bytes = await _fetchBytes(thumbUrl);
+        if ((bytes == null || bytes.isEmpty) && thumbUrl != cleanUrl) {
+          bytes = await _fetchBytes(cleanUrl);
+        }
+        if (bytes == null || bytes.isEmpty) return null;
         _byteCache[cleanUrl] = bytes;
         while (_byteCache.length > _maxCachedCovers) {
           _byteCache.remove(_byteCache.keys.first);
@@ -43,8 +49,22 @@ class CoverPaletteService {
     });
   }
 
-  static Future<({Uint8List rgba, int width, int height})?>
-  decodeRgbaThumbnail(String url, {int targetShort = 200}) async {
+  static Future<Uint8List?> _fetchBytes(String url) async {
+    try {
+      final data = await NetworkAssetBundle(
+        Uri.parse(url),
+      ).load(url).timeout(const Duration(seconds: 8));
+      final bytes = data.buffer.asUint8List();
+      return bytes.isEmpty ? null : bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<({Uint8List rgba, int width, int height})?> decodeRgbaThumbnail(
+    String url, {
+    int targetShort = 200,
+  }) async {
     final clean = url.trim();
     if (clean.isEmpty) return null;
     final bytes = await _loadBytes(clean);

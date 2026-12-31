@@ -28,6 +28,7 @@ import '../services/app_shortcut_service.dart';
 import '../services/cache_management_service.dart';
 import '../services/cover_palette_service.dart';
 import '../services/crash_log_service.dart';
+import '../utils/cover_image_url.dart';
 import '../services/developer_mode_service.dart';
 import '../services/kugou_api_client.dart';
 import '../services/search_history_service.dart';
@@ -857,8 +858,16 @@ class _MusicShellState extends State<MusicShell>
         if (mounted) {
           unawaited(
             precacheImage(
-              ResizeImage(NetworkImage(cover), width: 720),
+              CoverImageUrl.providerFor(cover, tier: CoverImageTier.thumbnail),
               context,
+              onError: (_, _) {},
+            ),
+          );
+          unawaited(
+            precacheImage(
+              CoverImageUrl.providerFor(cover, tier: CoverImageTier.large),
+              context,
+              onError: (_, _) {},
             ),
           );
         }

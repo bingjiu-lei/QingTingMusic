@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import '../models/search_catalog_item.dart';
 import '../theme/app_theme.dart';
+import 'album_art.dart';
 
 class SearchCatalogList extends StatefulWidget {
   const SearchCatalogList({
@@ -258,7 +259,6 @@ class _CatalogImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final imageUrl = item.imageUrl?.trim();
     final icon = switch (item.category) {
       SearchCategory.album => Icons.album_rounded,
       SearchCategory.artist => Icons.person_rounded,
@@ -272,20 +272,13 @@ class _CatalogImage extends StatelessWidget {
       borderRadius: BorderRadius.circular(
         item.category == SearchCategory.artist ? 24 : AppRadius.sm,
       ),
-      child: Container(
+      child: SizedBox(
         width: 44,
         height: 44,
-        color: AppColors.surfaceMuted,
-        child: imageUrl == null || imageUrl.isEmpty
-            ? Icon(icon, color: AppColors.muted, size: 22)
-            : Image.network(
-                imageUrl,
-                fit: BoxFit.cover,
-                filterQuality: FilterQuality.high,
-                gaplessPlayback: true,
-                errorBuilder: (_, _, _) =>
-                    Icon(icon, color: AppColors.muted, size: 22),
-              ),
+        child: CoverThumbnail(
+          imageUrl: item.imageUrl,
+          fallback: Icon(icon, color: AppColors.muted, size: 22),
+        ),
       ),
     );
   }

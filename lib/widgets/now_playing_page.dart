@@ -10,6 +10,7 @@ import '../models/lyric.dart';
 import '../models/song.dart';
 import '../services/cover_palette_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/cover_image_url.dart';
 import 'album_art.dart';
 import 'app_icon_button.dart';
 import 'heart_off_icon.dart';
@@ -325,12 +326,14 @@ class _BlurredCoverBackground extends StatelessWidget {
                             scale: 1.76,
                             child: SizedBox.expand(
                               child: hasCover
-                                  ? Image.network(
-                                      coverUrl,
+                                  ? Image(
+                                      image: CoverImageUrl.providerFor(
+                                        coverUrl,
+                                        tier: CoverImageTier.large,
+                                      ),
                                       fit: BoxFit.cover,
                                       gaplessPlayback: true,
                                       filterQuality: FilterQuality.low,
-                                      cacheWidth: 720,
                                       errorBuilder: (_, _, _) => Image.asset(
                                         'assets/images/album_placeholder.webp',
                                         fit: BoxFit.cover,
@@ -1144,6 +1147,7 @@ class _SongIdentityState extends State<_SongIdentity> {
                       size: coverSize,
                       emphasized: false,
                       imageUrl: song.coverUrl,
+                      tier: CoverImageTier.large,
                     ),
                   ),
                 ),

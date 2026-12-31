@@ -7,6 +7,7 @@ import '../models/music_playlist.dart';
 import '../models/search_catalog_item.dart';
 import '../models/song.dart';
 import '../theme/app_theme.dart';
+import '../widgets/album_art.dart';
 import '../widgets/glass.dart';
 import '../widgets/search_catalog_list.dart';
 import '../widgets/song_panel.dart';
@@ -599,7 +600,6 @@ class _PlaylistTileState extends State<_PlaylistTile> {
   @override
   Widget build(BuildContext context) {
     final playlist = widget.playlist;
-    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     final isDark = AppColors.isDark;
 
     final hasOverflow = playlist.name.characters.length > 10;
@@ -648,27 +648,21 @@ class _PlaylistTileState extends State<_PlaylistTile> {
                     borderRadius: BorderRadius.circular(AppRadius.sm),
                     child: Transform.scale(
                       scale: 1.0 + 0.03 * t,
-                      child: Container(
+                      child: SizedBox(
                         width: 52,
                         height: 52,
-                        color: AppColors.surfaceMuted,
-                        child: playlist.coverUrl == null
-                            ? Icon(
-                                playlist.kind == MusicPlaylistKind.album
-                                    ? Icons.album_rounded
-                                    : Icons.queue_music_rounded,
-                                color: AppColors.muted,
-                              )
-                            : Image.network(
-                                playlist.coverUrl!,
-                                fit: BoxFit.cover,
-                                cacheWidth: (52 * pixelRatio).round(),
-                                gaplessPlayback: true,
-                                errorBuilder: (_, _, _) => Icon(
-                                  Icons.queue_music_rounded,
-                                  color: AppColors.muted,
-                                ),
-                              ),
+                        child: CoverThumbnail(
+                          imageUrl: playlist.coverUrl,
+                          fallback: ColoredBox(
+                            color: AppColors.surfaceMuted,
+                            child: Icon(
+                              playlist.kind == MusicPlaylistKind.album
+                                  ? Icons.album_rounded
+                                  : Icons.queue_music_rounded,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),

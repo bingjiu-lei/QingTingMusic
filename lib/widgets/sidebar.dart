@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'album_art.dart';
 import 'app_icon_button.dart';
 
 class AppSidebar extends StatelessWidget {
@@ -414,7 +415,6 @@ class _Avatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     return Tooltip(
       message: isLoggedIn ? '账户' : '登录',
       child: InkWell(
@@ -431,15 +431,11 @@ class _Avatar extends StatelessWidget {
               color: AppColors.primary.withValues(alpha: 0.16),
             ),
           ),
-          child: avatarUrl.isNotEmpty
-              ? Image.network(
-                  avatarUrl,
-                  fit: BoxFit.cover,
-                  cacheWidth: (38 * pixelRatio).round(),
-                  gaplessPlayback: true,
-                  errorBuilder: (_, _, _) => _AvatarFallback(label: label),
-                )
-              : _AvatarFallback(label: label),
+          child: CoverThumbnail(
+            imageUrl: avatarUrl,
+            fallback: _AvatarFallback(label: label),
+            placeholderColor: AppColors.selected,
+          ),
         ),
       ),
     );
