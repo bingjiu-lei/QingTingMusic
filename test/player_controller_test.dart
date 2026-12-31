@@ -713,7 +713,11 @@ void main() {
 
   test('plays local cached audio without calling resolveSong', () async {
     final audio = _FakeAudioPlayerService()
-      ..cachedResult = (file: File('dummy.mp3'), quality: '320');
+      ..cachedResult = (
+        file: File('dummy.mp3'),
+        quality: '320',
+        isSpecialSource: false,
+      );
     var resolveCalls = 0;
     final controller = PlayerController(
       audioService: audio,
@@ -741,7 +745,11 @@ void main() {
 
   test('refreshCurrentSong bypasses local cache and resolves online', () async {
     final audio = _FakeAudioPlayerService()
-      ..cachedResult = (file: File('dummy.mp3'), quality: '128');
+      ..cachedResult = (
+        file: File('dummy.mp3'),
+        quality: '128',
+        isSpecialSource: false,
+      );
     var resolveCalls = 0;
     final controller = PlayerController(
       audioService: audio,
@@ -769,7 +777,11 @@ void main() {
 
   test('falls back to resolveSong when openCached fails', () async {
     final audio = _FakeAudioPlayerService()
-      ..cachedResult = (file: File('broken.mp3'), quality: '320')
+      ..cachedResult = (
+        file: File('broken.mp3'),
+        quality: '320',
+        isSpecialSource: false,
+      )
       ..openCachedResult = false;
     var resolveCalls = 0;
     final controller = PlayerController(
@@ -794,7 +806,11 @@ void main() {
     'pausing and resuming cached audio does not reopen the source',
     () async {
       final audio = _FakeAudioPlayerService()
-        ..cachedResult = (file: File('dummy.mp3'), quality: '320');
+        ..cachedResult = (
+          file: File('dummy.mp3'),
+          quality: '320',
+          isSpecialSource: false,
+        );
       var resolveCalls = 0;
       final controller = PlayerController(
         audioService: audio,
@@ -819,6 +835,74 @@ void main() {
       expect(audio.pauseRequests, 1);
       expect(audio.cachedOpened, hasLength(1));
       expect(resolveCalls, 0);
+
+      controller.dispose();
+    },
+  );
+
+  test(
+    'preserves isSpecialSource and cloud upload eligibility when replaying cached song',
+    () async {
+      final audio = _FakeAudioPlayerService()
+        ..cachedResult = (
+          file: File('dummy.mp3'),
+          quality: '320',
+          isSpecialSource: false,
+        );
+      final controller = PlayerController(
+        audioService: audio,
+        resolveSong: (song) async => song.copyWith(
+          audioUrl: 'https://example.com/special.mp3',
+          isSpecialSource: true,
+        ),
+      );
+
+      final rawSong = _song(
+        'special-cached',
+      ).copyWith(audioUrl: '', isSpecialSource: false);
+      final otherSong = _song('other');
+
+      // First play records the song as special source in recentSongs.
+      await controller.playSong(
+        rawSong,
+        fromQueue: [rawSong, otherSong],
+        bypassLocalCache: true,
+      );
+      expect(controller.currentSong?.isSpecialSource, isTrue);
+      expect(controller.currentSong?.isEligibleForCloudUpload, isTrue);
+
+      // Switch away to another song, then replay raw entry hitting local cache.
+      await controller.playSong(otherSong, fromQueue: [rawSong, otherSong]);
+      await controller.playSong(rawSong, fromQueue: [rawSong, otherSong]);
+
+      expect(audio.cachedOpened, hasLength(1));
+      expect(controller.currentSong?.audioUrl, isEmpty);
+      expect(controller.currentSong?.isSpecialSource, isTrue);
+      expect(controller.currentSong?.isEligibleForCloudUpload, isTrue);
+
+      controller.dispose();
+    },
+  );
+
+  test(
+    'restores isSpecialSource from cached file tag when queue and recents are empty',
+    () async {
+      final audio = _FakeAudioPlayerService()
+        ..cachedResult = (
+          file: File('v3_special_320_special.mp3'),
+          quality: '320',
+          isSpecialSource: true,
+        );
+      final controller = PlayerController(audioService: audio);
+      final rawSong = _song(
+        'special-only-cache',
+      ).copyWith(audioUrl: '', isSpecialSource: false);
+
+      final ok = await controller.playSong(rawSong);
+
+      expect(ok, isTrue);
+      expect(controller.currentSong?.isSpecialSource, isTrue);
+      expect(controller.currentSong?.isEligibleForCloudUpload, isTrue);
 
       controller.dispose();
     },
@@ -850,7 +934,7 @@ class _FakeAudioPlayerService extends AudioPlayerService {
   final List<Song> cachedOpened = [];
   final List<Duration> seekRequests = [];
   final List<double> speedRequests = [];
-  ({File file, String quality})? cachedResult;
+  ({File file, String quality, bool isSpecialSource})? cachedResult;
   bool openCachedResult = true;
   bool _playingLocalCache = false;
   int playRequests = 0;
@@ -880,7 +964,7 @@ class _FakeAudioPlayerService extends AudioPlayerService {
   Stream<String> get technicalNoticeStream => _technicalNotices.stream;
 
   @override
-  Future<({File file, String quality})?> findCachedAudio(
+  Future<({File file, String quality, bool isSpecialSource})?> findCachedAudio(
     Song song, {
     String? preferredQuality,
   }) async => cachedResult;

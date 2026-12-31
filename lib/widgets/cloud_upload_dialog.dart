@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
 import '../controllers/music_library_controller.dart';
+import '../controllers/player_controller.dart';
 import '../models/song.dart';
 import '../services/cloud_upload_service.dart';
 import '../services/kugou_api_client.dart';
@@ -16,12 +17,14 @@ class CloudUploadDialog extends StatefulWidget {
     required this.song,
     required this.apiClient,
     this.libraryController,
+    this.playerController,
     this.barrierDismissible = false,
   });
 
   final Song song;
   final KugouApiClient apiClient;
   final MusicLibraryController? libraryController;
+  final PlayerController? playerController;
   final bool barrierDismissible;
 
   static Future<bool?> show(
@@ -29,6 +32,7 @@ class CloudUploadDialog extends StatefulWidget {
     required Song song,
     required KugouApiClient apiClient,
     MusicLibraryController? libraryController,
+    PlayerController? playerController,
     bool barrierDismissible = false,
   }) {
     return showDialog<bool>(
@@ -41,6 +45,7 @@ class CloudUploadDialog extends StatefulWidget {
         song: song,
         apiClient: apiClient,
         libraryController: libraryController,
+        playerController: playerController,
         barrierDismissible: barrierDismissible,
       ),
     );
@@ -100,8 +105,9 @@ class CloudUploadDialog extends StatefulWidget {
     }
 
     // 4. 检查是否有包含在单双引号/书名号中的歌名（例如: IVE ‘BANG BANG’ 或 aespa 《Whiplash》）
-    final quoteMatch =
-        RegExp(r'''^(.+?)\s*['‘“"『「《](.+?)['’”"』」》]''').firstMatch(title);
+    final quoteMatch = RegExp(
+      r'''^(.+?)\s*['‘“"『「《](.+?)['’”"』」》]''',
+    ).firstMatch(title);
     if (quoteMatch != null) {
       final potentialArtist = quoteMatch.group(1)!.trim();
       final potentialTitle = quoteMatch.group(2)!.trim();
@@ -167,15 +173,18 @@ class CloudUploadDialog extends StatefulWidget {
     Song? fallbackMatch;
 
     for (final candidate in results) {
-      final hasValidId = ((candidate.fileId ?? 0) > 0) ||
+      final hasValidId =
+          ((candidate.fileId ?? 0) > 0) ||
           ((candidate.albumAudioId ?? 0) > 0) ||
-          (candidate.catalogHash != null && candidate.catalogHash!.isNotEmpty) ||
+          (candidate.catalogHash != null &&
+              candidate.catalogHash!.isNotEmpty) ||
           (candidate.hash != null && candidate.hash!.isNotEmpty);
       if (!hasValidId) continue;
 
       final candTitleLower = candidate.title.toLowerCase();
       // 避免误匹配为伴奏/伴唱
-      final isInstrumental = candTitleLower.contains('伴奏') ||
+      final isInstrumental =
+          candTitleLower.contains('伴奏') ||
           candTitleLower.contains('instrumental') ||
           candTitleLower.contains('karaoke');
 
@@ -184,7 +193,8 @@ class CloudUploadDialog extends StatefulWidget {
 
       // 标题匹配校验：完全一致，或长标题包含短标题且长度差异不大
       final isExactTitle = normCandTitle == normTargetTitle;
-      final isFuzzyTitle = !isExactTitle &&
+      final isFuzzyTitle =
+          !isExactTitle &&
           (normCandTitle.contains(normTargetTitle) ||
               normTargetTitle.contains(normCandTitle)) &&
           (normCandTitle.length - normTargetTitle.length).abs() <= 6;
@@ -192,7 +202,8 @@ class CloudUploadDialog extends StatefulWidget {
       if (!isExactTitle && !isFuzzyTitle) continue;
 
       // 歌手匹配校验：必须相互包含（支持中英文/韩文别名等）
-      final isArtistMatch = normCandArtist == normTargetArtist ||
+      final isArtistMatch =
+          normCandArtist == normTargetArtist ||
           normCandArtist.contains(normTargetArtist) ||
           normTargetArtist.contains(normCandArtist);
 
@@ -213,9 +224,10 @@ class CloudUploadDialog extends StatefulWidget {
   }
 
   static String _normalizeMatchString(String text) {
-    return text
-        .toLowerCase()
-        .replaceAll(RegExp(r'[\s\p{P}\p{S}]', unicode: true), '');
+    return text.toLowerCase().replaceAll(
+      RegExp(r'[\s\p{P}\p{S}]', unicode: true),
+      '',
+    );
   }
 
   /// 检查当前匹配的歌曲是否已存在于个人云盘列表中
@@ -348,7 +360,8 @@ class _CloudUploadDialogState extends State<CloudUploadDialog> {
       text: '${cleaned.title} ${cleaned.artist}'.trim(),
     );
 
-    final hasOfficialId = ((widget.song.fileId ?? 0) > 0) ||
+    final hasOfficialId =
+        ((widget.song.fileId ?? 0) > 0) ||
         ((widget.song.albumAudioId ?? 0) > 0);
 
     if (!isMv && hasOfficialId) {
@@ -470,9 +483,8 @@ class _CloudUploadDialogState extends State<CloudUploadDialog> {
   Future<void> _performSearch() async {
     var query = _searchController.text.trim();
     if (query.isEmpty) {
-      query =
-          '${_titleController.text.trim()} ${_artistController.text.trim()}'
-              .trim();
+      query = '${_titleController.text.trim()} ${_artistController.text.trim()}'
+          .trim();
       _searchController.text = query;
     }
     if (query.isEmpty) return;
@@ -527,6 +539,14 @@ class _CloudUploadDialogState extends State<CloudUploadDialog> {
 
     try {
       final service = CloudUploadService(apiClient: widget.apiClient);
+      final playerController = widget.playerController;
+      final cached = playerController == null
+          ? null
+          : await playerController.audioService.findCachedAudio(
+              widget.song,
+              preferredQuality: widget.song.playbackQuality,
+            );
+      if (!mounted || cancelToken.isCancelled) return;
       final result = await service.uploadSpecialSongToCloud(
         song: widget.song,
         customTitle: _titleController.text.trim(),
@@ -534,6 +554,10 @@ class _CloudUploadDialogState extends State<CloudUploadDialog> {
         matchedAudioId: _matchedAudioId,
         matchedAlbumAudioId: _matchedAlbumAudioId,
         matchedHashStd: _matchedHashStd,
+        localAudioFile: cached?.file,
+        resolveSong: playerController?.resolveSong == null
+            ? null
+            : () => playerController!.resolveSong!(widget.song),
         cancelToken: cancelToken,
         onProgress: (prog) {
           if (mounted && !cancelToken.isCancelled) {
@@ -610,410 +634,415 @@ class _CloudUploadDialogState extends State<CloudUploadDialog> {
         iconBackgroundColor: AppColors.primary.withValues(alpha: 0.12),
         title: '转存到个人云盘',
         subtitle: '将当前解析的特殊音源保存至个人酷狗云盘。',
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 来源标签指示
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(
-                  alpha: isDark ? 0.12 : 0.08,
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 来源标签指示
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
                 ),
-                borderRadius: BorderRadius.circular(AppRadius.sm),
-                border: Border.all(
-                  color: AppColors.primary.withValues(alpha: 0.25),
-                  width: 0.8,
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(
+                    alpha: isDark ? 0.12 : 0.08,
+                  ),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  border: Border.all(
+                    color: AppColors.primary.withValues(alpha: 0.25),
+                    width: 0.8,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      isMv ? Icons.video_library_rounded : Icons.auto_awesome,
+                      size: 14,
+                      color: AppColors.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '当前音源：$_sourceBadgeText',
+                      style: TextStyle(
+                        color: AppColors.primary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+              const SizedBox(height: 16),
+
+              // 歌曲名称与歌手输入
+              Row(
                 children: [
-                  Icon(
-                    isMv ? Icons.video_library_rounded : Icons.auto_awesome,
-                    size: 14,
-                    color: AppColors.primary,
+                  Expanded(
+                    flex: 3,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '歌曲名称',
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        AppDialogTextField(
+                          controller: _titleController,
+                          hintText: '请输入歌曲名',
+                          enabled: !isMatched,
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '当前音源：$_sourceBadgeText',
-                    style: TextStyle(
-                      color: AppColors.primary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '歌手',
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        AppDialogTextField(
+                          controller: _artistController,
+                          hintText: '请输入歌手',
+                          enabled: !isMatched,
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 16),
+              const SizedBox(height: 14),
 
-            // 歌曲名称与歌手输入
-            Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '歌曲名称',
-                        style: TextStyle(
-                          color: AppColors.muted,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      AppDialogTextField(
-                        controller: _titleController,
-                        hintText: '请输入歌曲名',
-                        enabled: !isMatched,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 2,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '歌手',
-                        style: TextStyle(
-                          color: AppColors.muted,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      AppDialogTextField(
-                        controller: _artistController,
-                        hintText: '请输入歌手',
-                        enabled: !isMatched,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-
-            // 曲库关联信息卡片
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.04)
-                    : Colors.black.withValues(alpha: 0.02),
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                border: Border.all(
+              // 曲库关联信息卡片
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
                   color: isDark
-                      ? Colors.white.withValues(alpha: 0.08)
-                      : Colors.black.withValues(alpha: 0.06),
+                      ? Colors.white.withValues(alpha: 0.04)
+                      : Colors.black.withValues(alpha: 0.02),
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  border: Border.all(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : Colors.black.withValues(alpha: 0.06),
+                  ),
                 ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.link_rounded,
-                        size: 15,
-                        color: AppColors.primary,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '曲库关联',
-                        style: TextStyle(
-                          color: AppColors.text,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.link_rounded,
+                          size: 15,
+                          color: AppColors.primary,
                         ),
-                      ),
-                      const Spacer(),
-                      if (!_isUploading && !_isDone) ...[
-                        if (_matchedDisplay.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        Text(
+                          '曲库关联',
+                          style: TextStyle(
+                            color: AppColors.text,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const Spacer(),
+                        if (!_isUploading && !_isDone) ...[
+                          if (_matchedDisplay.isNotEmpty) ...[
+                            GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: _clearMatch,
+                              child: Text(
+                                '去除关联',
+                                style: TextStyle(
+                                  color: AppColors.muted,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                          ],
                           GestureDetector(
                             behavior: HitTestBehavior.opaque,
-                            onTap: _clearMatch,
+                            onTap: () {
+                              setState(() {
+                                _showSearchPicker = !_showSearchPicker;
+                                if (_showSearchPicker &&
+                                    _searchResults.isEmpty &&
+                                    !_isSearching) {
+                                  _performSearch();
+                                }
+                              });
+                            },
                             child: Text(
-                              '去除关联',
+                              _showSearchPicker
+                                  ? '收起搜索'
+                                  : (_matchedDisplay.isNotEmpty
+                                        ? '重新匹配'
+                                        : '关联原曲'),
                               style: TextStyle(
-                                color: AppColors.muted,
+                                color: AppColors.primary,
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
-                          const SizedBox(width: 12),
                         ],
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            setState(() {
-                              _showSearchPicker = !_showSearchPicker;
-                              if (_showSearchPicker &&
-                                  _searchResults.isEmpty &&
-                                  !_isSearching) {
-                                _performSearch();
-                              }
-                            });
-                          },
-                          child: Text(
-                            _showSearchPicker
-                                ? '收起搜索'
-                                : (_matchedDisplay.isNotEmpty ? '重新匹配' : '关联原曲'),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    if (_isAutoMatching)
+                      Row(
+                        children: [
+                          const SizedBox(
+                            width: 12,
+                            height: 12,
+                            child: CircularProgressIndicator(strokeWidth: 1.5),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '正在识别原曲...',
                             style: TextStyle(
-                              color: AppColors.primary,
+                              color: AppColors.muted,
                               fontSize: 12,
-                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Text(
+                        _matchedDisplay.isNotEmpty
+                            ? (isAlreadyInCloud
+                                  ? '已关联：$_matchedDisplay (云盘已存在)'
+                                  : '已关联：$_matchedDisplay')
+                            : '未关联',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: _matchedDisplay.isNotEmpty
+                              ? AppColors.text
+                              : AppColors.muted,
+                          fontSize: 12,
+                          fontWeight: _matchedDisplay.isNotEmpty
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
+                      ),
+
+                    // 搜索选择列表展开面板
+                    if (_showSearchPicker) ...[
+                      const SizedBox(height: 10),
+                      const Divider(height: 1),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: AppDialogTextField(
+                              controller: _searchController,
+                              hintText: '搜索曲库原曲...',
+                              onSubmitted: (_) => _performSearch(),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          AppDialogButton(
+                            label: '搜索',
+                            onPressed: _isSearching ? null : _performSearch,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      if (_isSearching)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: Center(
+                            child: SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                        )
+                      else if (_searchResults.isNotEmpty)
+                        Container(
+                          constraints: const BoxConstraints(maxHeight: 160),
+                          child: ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: _searchResults.length,
+                            separatorBuilder: (context, index) =>
+                                const Divider(height: 1),
+                            itemBuilder: (context, index) {
+                              final item = _searchResults[index];
+                              return ListTile(
+                                dense: true,
+                                visualDensity: VisualDensity.compact,
+                                title: Text(
+                                  item.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                                subtitle: Text(
+                                  '${item.artist} - ${item.album}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                                trailing: AppDialogButton(
+                                  label: '匹配',
+                                  isPrimary: true,
+                                  onPressed: () => _selectMatch(item),
+                                ),
+                              );
+                            },
+                          ),
+                        )
+                      else
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            '未搜索到匹配结果',
+                            style: TextStyle(
+                              color: AppColors.muted,
+                              fontSize: 11,
                             ),
                           ),
                         ),
-                      ],
                     ],
+                  ],
+                ),
+              ),
+
+              // 错误提示
+              if (_errorMessage != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.danger.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    border: Border.all(
+                      color: AppColors.danger.withValues(alpha: 0.3),
+                    ),
                   ),
-                  const SizedBox(height: 6),
-                  if (_isAutoMatching)
-                    Row(
-                      children: [
-                        const SizedBox(
-                          width: 12,
-                          height: 12,
-                          child: CircularProgressIndicator(strokeWidth: 1.5),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '正在识别原曲...',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.error_outline,
+                        size: 16,
+                        color: AppColors.danger,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _errorMessage!,
                           style: TextStyle(
-                            color: AppColors.muted,
+                            color: AppColors.danger,
                             fontSize: 12,
                           ),
                         ),
-                      ],
-                    )
-                  else
-                    Text(
-                      _matchedDisplay.isNotEmpty
-                          ? (isAlreadyInCloud
-                              ? '已关联：$_matchedDisplay (云盘已存在)'
-                              : '已关联：$_matchedDisplay')
-                          : '未关联',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: _matchedDisplay.isNotEmpty
-                            ? AppColors.text
-                            : AppColors.muted,
-                        fontSize: 12,
-                        fontWeight: _matchedDisplay.isNotEmpty
-                            ? FontWeight.w600
-                            : FontWeight.normal,
                       ),
-                    ),
-
-                  // 搜索选择列表展开面板
-                  if (_showSearchPicker) ...[
-                    const SizedBox(height: 10),
-                    const Divider(height: 1),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AppDialogTextField(
-                            controller: _searchController,
-                            hintText: '搜索曲库原曲...',
-                            onSubmitted: (_) => _performSearch(),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        AppDialogButton(
-                          label: '搜索',
-                          onPressed: _isSearching ? null : _performSearch,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    if (_isSearching)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 16),
-                        child: Center(
-                          child: SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        ),
-                      )
-                    else if (_searchResults.isNotEmpty)
-                      Container(
-                        constraints: const BoxConstraints(maxHeight: 160),
-                        child: ListView.separated(
-                          shrinkWrap: true,
-                          itemCount: _searchResults.length,
-                          separatorBuilder: (context, index) =>
-                              const Divider(height: 1),
-                          itemBuilder: (context, index) {
-                            final item = _searchResults[index];
-                            return ListTile(
-                              dense: true,
-                              visualDensity: VisualDensity.compact,
-                              title: Text(
-                                item.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                              subtitle: Text(
-                                '${item.artist} - ${item.album}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.muted,
-                                ),
-                              ),
-                              trailing: AppDialogButton(
-                                label: '匹配',
-                                isPrimary: true,
-                                onPressed: () => _selectMatch(item),
-                              ),
-                            );
-                          },
-                        ),
-                      )
-                    else
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Text(
-                          '未搜索到匹配结果',
-                          style: TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ),
-                  ],
-                ],
-              ),
-            ),
-
-            // 错误提示
-            if (_errorMessage != null) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppColors.danger.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                  border: Border.all(
-                    color: AppColors.danger.withValues(alpha: 0.3),
+                    ],
                   ),
                 ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.error_outline,
-                      size: 16,
-                      color: AppColors.danger,
+              ],
+
+              // 上传进度展示
+              if (_isUploading || _isDone) ...[
+                const SizedBox(height: 16),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  child: LinearProgressIndicator(
+                    value: _progress,
+                    minHeight: 6,
+                    backgroundColor: isDark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : Colors.black.withValues(alpha: 0.06),
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      _isDone ? const Color(0xFF10B981) : AppColors.primary,
                     ),
-                    const SizedBox(width: 8),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
                     Expanded(
                       child: Text(
-                        _errorMessage!,
-                        style: TextStyle(color: AppColors.danger, fontSize: 12),
+                        _statusMessage,
+                        style: TextStyle(
+                          color: _isDone
+                              ? const Color(0xFF10B981)
+                              : AppColors.text,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                  ],
-                ),
-              ),
-            ],
-
-            // 上传进度展示
-            if (_isUploading || _isDone) ...[
-              const SizedBox(height: 16),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-                child: LinearProgressIndicator(
-                  value: _progress,
-                  minHeight: 6,
-                  backgroundColor: isDark
-                      ? Colors.white.withValues(alpha: 0.08)
-                      : Colors.black.withValues(alpha: 0.06),
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    _isDone ? const Color(0xFF10B981) : AppColors.primary,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _statusMessage,
+                    Text(
+                      '${(_progress * 100).toInt()}%',
                       style: TextStyle(
-                        color: _isDone
-                            ? const Color(0xFF10B981)
-                            : AppColors.text,
+                        color: AppColors.muted,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ),
+                  ],
+                ),
+                if (_detailsMessage.isNotEmpty) ...[
+                  const SizedBox(height: 4),
                   Text(
-                    '${(_progress * 100).toInt()}%',
-                    style: TextStyle(
-                      color: AppColors.muted,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    _detailsMessage,
+                    style: TextStyle(color: AppColors.muted, fontSize: 11),
                   ),
                 ],
-              ),
-              if (_detailsMessage.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(
-                  _detailsMessage,
-                  style: TextStyle(color: AppColors.muted, fontSize: 11),
-                ),
               ],
             ],
-          ],
-        ),
-      ),
-      actions: [
-        if (!_isDone) ...[
-          AppDialogButton(
-            label: '取消',
-            onPressed: _cancel,
           ),
-          const SizedBox(width: 10),
-        ],
-        AppDialogButton(
-          label: _isDone
-              ? '完成'
-              : (_isUploading
-                    ? '转存中...'
-                    : (isAlreadyInCloud
-                          ? '云盘已存在'
-                          : (_errorMessage != null ? '重试转存' : '开始转存'))),
-          isPrimary: !isAlreadyInCloud && !_isDone,
-          icon: _isDone
-              ? Icons.check_rounded
-              : (isAlreadyInCloud
-                    ? Icons.cloud_done_outlined
-                    : Icons.cloud_upload_outlined),
-          onPressed: _isDone
-              ? _finish
-              : (_isUploading || isAlreadyInCloud ? null : _startUpload),
         ),
-      ],
-    ),
-  );
+        actions: [
+          if (!_isDone) ...[
+            AppDialogButton(label: '取消', onPressed: _cancel),
+            const SizedBox(width: 10),
+          ],
+          AppDialogButton(
+            label: _isDone
+                ? '完成'
+                : (_isUploading
+                      ? '转存中...'
+                      : (isAlreadyInCloud
+                            ? '云盘已存在'
+                            : (_errorMessage != null ? '重试转存' : '开始转存'))),
+            isPrimary: !isAlreadyInCloud && !_isDone,
+            icon: _isDone
+                ? Icons.check_rounded
+                : (isAlreadyInCloud
+                      ? Icons.cloud_done_outlined
+                      : Icons.cloud_upload_outlined),
+            onPressed: _isDone
+                ? _finish
+                : (_isUploading || isAlreadyInCloud ? null : _startUpload),
+          ),
+        ],
+      ),
+    );
   }
 }

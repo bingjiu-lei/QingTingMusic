@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -59,74 +60,120 @@ class CloudUploadService {
     int? matchedAudioId,
     int? matchedAlbumAudioId,
     String? matchedHashStd,
+    File? localAudioFile,
+    Future<Song> Function()? resolveSong,
     CancelToken? cancelToken,
     void Function(CloudUploadProgress progress)? onProgress,
   }) async {
-    final audioUrl = song.audioUrl.trim();
-    if (audioUrl.isEmpty) {
-      throw const KugouApiException('当前歌曲尚未解析到有效播放地址');
+    Uint8List? rawData;
+    var audioUrl = song.audioUrl.trim();
+
+    // 1. 优先直接读取本地缓存音频文件
+    if (localAudioFile != null && await localAudioFile.exists()) {
+      onProgress?.call(
+        const CloudUploadProgress(
+          stage: 'downloading',
+          progress: 0.35,
+          message: '正在读取本地缓存音频...',
+        ),
+      );
+      try {
+        final cachedBytes = await localAudioFile.readAsBytes();
+        if (cachedBytes.isNotEmpty) {
+          rawData = cachedBytes;
+        }
+      } catch (_) {
+        // 本地缓存读取失败时安全回退到在线下载
+      }
     }
 
-    // 1. 下载在线音频流
-    onProgress?.call(
-      const CloudUploadProgress(
-        stage: 'downloading',
-        progress: 0.05,
-        message: '正在获取在线音源流...',
-      ),
-    );
-
-    List<int>? rawBytes;
-    try {
-      final response = await _dio.get<List<int>>(
-        audioUrl,
-        cancelToken: cancelToken,
-        options: Options(
-          responseType: ResponseType.bytes,
-          headers: {
-            'User-Agent':
-                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-            'Referer':
-                song.playbackSource == 'bilibili' ||
-                    audioUrl.contains('bili') ||
-                    song.id.startsWith('bili_')
-                ? 'https://www.bilibili.com/'
-                : (song.playbackSource == 'netease' ||
-                    audioUrl.contains('126.net') ||
-                    audioUrl.contains('163.com') ||
-                    song.id.startsWith('netease_')
-                ? 'https://music.163.com/'
-                : 'https://www.kugou.com/'),
-          },
-        ),
-        onReceiveProgress: (received, total) {
-          if (total > 0 && onProgress != null) {
-            final p = 0.05 + 0.35 * (received / total);
-            final receivedMb = (received / 1024 / 1024).toStringAsFixed(1);
-            final totalMb = (total / 1024 / 1024).toStringAsFixed(1);
-            onProgress(
-              CloudUploadProgress(
-                stage: 'downloading',
-                progress: p,
-                message: '正在下载音源数据 ($receivedMb MB / $totalMb MB)...',
-              ),
-            );
-          }
-        },
-      );
-      rawBytes = response.data;
-    } on DioException catch (e) {
-      if (e.type == DioExceptionType.cancel) {
+    if (rawData == null) {
+      if (cancelToken?.isCancelled == true) {
         throw const KugouApiException('转存已取消');
       }
-      throw KugouApiException('音源数据下载中断: ${e.message ?? '网络超时'}，请重试');
+
+      // 2. 若无本地缓存且播放地址为空，按需重新解析在线地址
+      if (audioUrl.isEmpty && resolveSong != null) {
+        onProgress?.call(
+          const CloudUploadProgress(
+            stage: 'downloading',
+            progress: 0.03,
+            message: '正在重新解析播放地址...',
+          ),
+        );
+        final resolvedSong = await resolveSong();
+        if (cancelToken?.isCancelled == true) {
+          throw const KugouApiException('转存已取消');
+        }
+        audioUrl = resolvedSong.audioUrl.trim();
+      }
+
+      if (audioUrl.isEmpty) {
+        throw const KugouApiException('当前歌曲尚未解析到有效播放地址');
+      }
+
+      // 3. 下载在线音频流
+      onProgress?.call(
+        const CloudUploadProgress(
+          stage: 'downloading',
+          progress: 0.05,
+          message: '正在获取在线音源流...',
+        ),
+      );
+
+      List<int>? rawBytes;
+      try {
+        final response = await _dio.get<List<int>>(
+          audioUrl,
+          cancelToken: cancelToken,
+          options: Options(
+            responseType: ResponseType.bytes,
+            headers: {
+              'User-Agent':
+                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+              'Referer':
+                  song.playbackSource == 'bilibili' ||
+                      audioUrl.contains('bili') ||
+                      song.id.startsWith('bili_')
+                  ? 'https://www.bilibili.com/'
+                  : (song.playbackSource == 'netease' ||
+                            audioUrl.contains('126.net') ||
+                            audioUrl.contains('163.com') ||
+                            song.id.startsWith('netease_')
+                        ? 'https://music.163.com/'
+                        : 'https://www.kugou.com/'),
+            },
+          ),
+          onReceiveProgress: (received, total) {
+            if (total > 0 && onProgress != null) {
+              final p = 0.05 + 0.35 * (received / total);
+              final receivedMb = (received / 1024 / 1024).toStringAsFixed(1);
+              final totalMb = (total / 1024 / 1024).toStringAsFixed(1);
+              onProgress(
+                CloudUploadProgress(
+                  stage: 'downloading',
+                  progress: p,
+                  message: '正在下载音源数据 ($receivedMb MB / $totalMb MB)...',
+                ),
+              );
+            }
+          },
+        );
+        rawBytes = response.data;
+      } on DioException catch (e) {
+        if (e.type == DioExceptionType.cancel) {
+          throw const KugouApiException('转存已取消');
+        }
+        throw KugouApiException('音源数据下载中断: ${e.message ?? '网络超时'}，请重试');
+      }
+
+      if (rawBytes == null || rawBytes.isEmpty) {
+        throw const KugouApiException('下载音源数据为空，转存失败');
+      }
+
+      rawData = Uint8List.fromList(rawBytes);
     }
 
-    if (rawBytes == null || rawBytes.isEmpty) {
-      throw const KugouApiException('下载音源数据为空，转存失败');
-    }
-
-    final rawData = Uint8List.fromList(rawBytes);
     final originalSize = rawData.length;
 
     // 2. 音频提取与优化

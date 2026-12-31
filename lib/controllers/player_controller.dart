@@ -248,10 +248,14 @@ class PlayerController extends ChangeNotifier {
         );
         if (requestEpoch != _playRequestEpoch) return false;
         if (cached != null) {
+          final knownFlags = _knownSourceFlags(song);
           var cachedSong = song.copyWith(
             playbackQuality: cached.quality.isNotEmpty
                 ? cached.quality
                 : song.playbackQuality,
+            isSpecialSource:
+                knownFlags.isSpecialSource || cached.isSpecialSource,
+            isMv: knownFlags.isMv,
           );
           currentSong = cachedSong;
           _replaceSongInQueue(cachedSong);
@@ -497,6 +501,24 @@ class PlayerController extends ChangeNotifier {
     currentSong = updated;
     _replaceSongInQueue(updated);
     onDurationDetected?.call(updated, value);
+  }
+
+  ({bool isSpecialSource, bool isMv}) _knownSourceFlags(Song song) {
+    var isSpecialSource = song.isSpecialSource;
+    var isMv = song.isMv;
+    for (final item in queue) {
+      if (item.id == song.id) {
+        isSpecialSource = isSpecialSource || item.isSpecialSource;
+        isMv = isMv || item.isMv;
+      }
+    }
+    for (final item in recentSongs) {
+      if (item.id == song.id) {
+        isSpecialSource = isSpecialSource || item.isSpecialSource;
+        isMv = isMv || item.isMv;
+      }
+    }
+    return (isSpecialSource: isSpecialSource, isMv: isMv);
   }
 
   void _replaceSongInQueue(Song song) {

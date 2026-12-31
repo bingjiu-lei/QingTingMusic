@@ -22,6 +22,8 @@ class AudioPlayerService {
     );
   }
 
+  static const String _specialCacheSuffix = '_special';
+
   late final AudioPlayer? _player;
   final CacheManagementService _cacheManagementService;
   StreamSubscription<PlaybackEvent>? _eventSubscription;
@@ -82,7 +84,7 @@ class AudioPlayerService {
   /// Finds a readable local cache file for [song] without requiring a resolved
   /// network URL. Prefers [preferredQuality] when multiple qualities exist,
   /// otherwise returns the most recently modified readable file.
-  Future<({File file, String quality})?> findCachedAudio(
+  Future<({File file, String quality, bool isSpecialSource})?> findCachedAudio(
     Song song, {
     String? preferredQuality,
   }) async {
@@ -99,8 +101,10 @@ class AudioPlayerService {
 
     File? preferredFile;
     String preferredFoundQuality = '';
+    bool preferredIsSpecialSource = false;
     File? newestFile;
     String newestQuality = '';
+    bool newestIsSpecialSource = false;
     DateTime? newestModified;
 
     try {
@@ -112,7 +116,15 @@ class AudioPlayerService {
         if (!name.startsWith(prefix) || name.endsWith('.part')) continue;
         final dotIndex = name.lastIndexOf('.');
         if (dotIndex <= prefix.length) continue;
-        final quality = name.substring(prefix.length, dotIndex);
+        final rawToken = name.substring(prefix.length, dotIndex);
+        final isSpecialSource = rawToken.endsWith(_specialCacheSuffix);
+        final quality = isSpecialSource
+            ? rawToken.substring(
+                0,
+                rawToken.length - _specialCacheSuffix.length,
+              )
+            : rawToken;
+        if (quality.isEmpty) continue;
         if (_shouldSkipLocalPlayback(song.copyWith(playbackQuality: quality))) {
           continue;
         }
@@ -122,6 +134,7 @@ class AudioPlayerService {
             quality.toLowerCase() == normalizedPreferred.toLowerCase()) {
           preferredFile = entity;
           preferredFoundQuality = quality;
+          preferredIsSpecialSource = isSpecialSource;
           break;
         }
 
@@ -135,6 +148,7 @@ class AudioPlayerService {
           newestModified = modified;
           newestFile = entity;
           newestQuality = quality;
+          newestIsSpecialSource = isSpecialSource;
         }
       }
     } catch (_) {
@@ -142,10 +156,18 @@ class AudioPlayerService {
     }
 
     if (preferredFile != null) {
-      return (file: preferredFile, quality: preferredFoundQuality);
+      return (
+        file: preferredFile,
+        quality: preferredFoundQuality,
+        isSpecialSource: preferredIsSpecialSource,
+      );
     }
     if (newestFile != null) {
-      return (file: newestFile, quality: newestQuality);
+      return (
+        file: newestFile,
+        quality: newestQuality,
+        isSpecialSource: newestIsSpecialSource,
+      );
     }
     return null;
   }
@@ -433,7 +455,12 @@ class AudioPlayerService {
 
   Future<File?> _readableCachedFile(Song song, Uri uri) async {
     final file = _cacheFile(song, uri);
-    return await _isReadableAudio(file) ? file : null;
+    if (await _isReadableAudio(file)) return file;
+    if (song.isSpecialSource) {
+      final legacyFile = _cacheFile(song.copyWith(isSpecialSource: false), uri);
+      if (await _isReadableAudio(legacyFile)) return legacyFile;
+    }
+    return null;
   }
 
   void _guardCachedPlayback(
@@ -511,7 +538,8 @@ class AudioPlayerService {
         ? uri.pathSegments.last.split('.').last
         : 'mp3';
     final quality = _sanitizeToken(song.playbackQuality, fallback: 'auto');
-    final safeId = '${_songBaseId(song)}_$quality';
+    final specialSuffix = song.isSpecialSource ? _specialCacheSuffix : '';
+    final safeId = '${_songBaseId(song)}_$quality$specialSuffix';
     return File('${directory.path}\\v3_$safeId.$extension');
   }
 

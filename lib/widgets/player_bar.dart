@@ -543,6 +543,7 @@ class _ToolSection extends StatelessWidget {
               song: song!,
               apiClient: apiClient!,
               libraryController: libraryController,
+              playerController: controller,
             );
           },
           icon: Icons.cloud_upload_outlined,

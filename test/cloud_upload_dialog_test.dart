@@ -81,55 +81,61 @@ void main() {
   });
 
   group('CloudUploadDialog.findHighConfidenceMatch', () {
-    test('matches candidate with exact title, artist and valid official id', () {
-      final candidates = [
-        _testSong(
-          id: '1',
-          title: 'BANG BANG (伴奏)',
-          artist: 'IVE',
-          album: 'BANG BANG',
-          fileId: 101,
-          albumAudioId: 201,
-        ),
-        _testSong(
-          id: '2',
-          title: 'BANG BANG',
-          artist: 'IVE (아이브)',
-          album: 'BANG BANG',
-          fileId: 102,
-          albumAudioId: 202,
-        ),
-      ];
+    test(
+      'matches candidate with exact title, artist and valid official id',
+      () {
+        final candidates = [
+          _testSong(
+            id: '1',
+            title: 'BANG BANG (伴奏)',
+            artist: 'IVE',
+            album: 'BANG BANG',
+            fileId: 101,
+            albumAudioId: 201,
+          ),
+          _testSong(
+            id: '2',
+            title: 'BANG BANG',
+            artist: 'IVE (아이브)',
+            album: 'BANG BANG',
+            fileId: 102,
+            albumAudioId: 202,
+          ),
+        ];
 
-      final match = CloudUploadDialog.findHighConfidenceMatch(
-        results: candidates,
-        targetTitle: 'BANG BANG',
-        targetArtist: 'IVE',
-      );
+        final match = CloudUploadDialog.findHighConfidenceMatch(
+          results: candidates,
+          targetTitle: 'BANG BANG',
+          targetArtist: 'IVE',
+        );
 
-      expect(match, isNotNull);
-      expect(match!.id, '2');
-      expect(match.fileId, 102);
-    });
+        expect(match, isNotNull);
+        expect(match!.id, '2');
+        expect(match.fileId, 102);
+      },
+    );
 
-    test('returns null when target artist is empty to avoid blind false match', () {
-      final candidates = [
-        _testSong(
-          id: '1',
-          title: 'BANG BANG',
-          artist: 'Jessie J / Ariana Grande / Nicki Minaj',
-          fileId: 101,
-        ),
-      ];
+    test(
+      'returns null when target artist is empty to avoid blind false match',
+      () {
+        final candidates = [
+          _testSong(
+            id: '1',
+            title: 'BANG BANG',
+            artist: 'Jessie J / Ariana Grande / Nicki Minaj',
+            fileId: 101,
+          ),
+        ];
 
-      final match = CloudUploadDialog.findHighConfidenceMatch(
-        results: candidates,
-        targetTitle: 'BANG BANG',
-        targetArtist: '',
-      );
+        final match = CloudUploadDialog.findHighConfidenceMatch(
+          results: candidates,
+          targetTitle: 'BANG BANG',
+          targetArtist: '',
+        );
 
-      expect(match, isNull);
-    });
+        expect(match, isNull);
+      },
+    );
 
     test('returns null when candidates have no valid official ID or hash', () {
       final candidates = [
@@ -260,6 +266,88 @@ void main() {
         matchedArtist: '卓依婷',
       );
       expect(exists, isFalse);
+    });
+  });
+
+  group('Song.isEligibleForCloudUpload', () {
+    test('stays eligible when audioUrl is empty (local cache playback)', () {
+      const biliCached = Song(
+        id: 'bili_BV1xx',
+        title: 'B站歌曲',
+        artist: 'UP主',
+        album: 'B站',
+        duration: Duration(minutes: 3),
+        audioUrl: '',
+        isSpecialSource: true,
+        playbackSource: 'bilibili',
+      );
+      const neteaseCached = Song(
+        id: 'netease_123',
+        title: '网易云歌曲',
+        artist: '歌手',
+        album: '专辑',
+        duration: Duration(minutes: 3),
+        audioUrl: '',
+        isSpecialSource: true,
+        playbackSource: 'netease',
+      );
+      const mvCached = Song(
+        id: 'mv_123',
+        title: 'MV歌曲',
+        artist: '歌手',
+        album: '',
+        duration: Duration(minutes: 3),
+        audioUrl: '',
+        isMv: true,
+      );
+      const mvQualityCached = Song(
+        id: 'song_mvq',
+        title: 'MV音质',
+        artist: '歌手',
+        album: '',
+        duration: Duration(minutes: 3),
+        audioUrl: '',
+        playbackQuality: 'MV',
+      );
+      const specialCached = Song(
+        id: 'song_special',
+        title: '替补音源',
+        artist: '歌手',
+        album: '',
+        duration: Duration(minutes: 3),
+        audioUrl: '',
+        isSpecialSource: true,
+      );
+
+      expect(biliCached.isEligibleForCloudUpload, isTrue);
+      expect(neteaseCached.isEligibleForCloudUpload, isTrue);
+      expect(mvCached.isEligibleForCloudUpload, isTrue);
+      expect(mvQualityCached.isEligibleForCloudUpload, isTrue);
+      expect(specialCached.isEligibleForCloudUpload, isTrue);
+    });
+
+    test('returns false for cloud songs and normal official songs', () {
+      const cloudSong = Song(
+        id: 'cloud_1',
+        title: '云盘歌曲',
+        artist: '歌手',
+        album: '',
+        duration: Duration(minutes: 3),
+        audioUrl: '',
+        isCloud: true,
+        isSpecialSource: true,
+      );
+      const normalSong = Song(
+        id: 'song_1',
+        title: '普通酷狗歌曲',
+        artist: '歌手',
+        album: '',
+        duration: Duration(minutes: 3),
+        audioUrl: 'https://example.com/1.mp3',
+      );
+
+      expect(cloudSong.isEligibleForCloudUpload, isFalse);
+      expect(normalSong.isEligibleForCloudUpload, isFalse);
     });
   });
 }

@@ -83,9 +83,7 @@ class Song {
   final int? addTime;
 
   bool get isEligibleForCloudUpload =>
-      !isCloud &&
-      audioUrl.isNotEmpty &&
-      (isSpecialSource || isMv || playbackQuality == 'MV');
+      !isCloud && (isSpecialSource || isMv || playbackQuality == 'MV');
 
   bool get isExternalSource =>
       playbackSource == 'bilibili' ||
