@@ -1050,7 +1050,10 @@ class _DailyHero extends StatelessWidget {
                       children: [
                         Row(
                           children: [
-                            const _DateBadge(),
+                            _DateBadge(
+                              primaryColor: AppColors.primary,
+                              isDark: dark,
+                            ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
@@ -1131,26 +1134,28 @@ class _DailyHero extends StatelessWidget {
 }
 
 class _DateBadge extends StatelessWidget {
-  const _DateBadge();
+  const _DateBadge({required this.primaryColor, required this.isDark});
+
+  final Color primaryColor;
+  final bool isDark;
 
   @override
   Widget build(BuildContext context) {
-    final isDark = AppColors.isDark;
     return Container(
       width: 42,
       height: 42,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: AppColors.primary.withValues(alpha: isDark ? 0.18 : 0.10),
+        color: primaryColor.withValues(alpha: isDark ? 0.18 : 0.10),
         borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(
-          color: AppColors.primary.withValues(alpha: isDark ? 0.35 : 0.22),
+          color: primaryColor.withValues(alpha: isDark ? 0.35 : 0.22),
           width: 1,
         ),
       ),
       child: Text(
         '${DateTime.now().day}',
-        style: AppTypography.style(18, 800, color: AppColors.primary),
+        style: AppTypography.style(18, 800, color: primaryColor),
       ),
     );
   }

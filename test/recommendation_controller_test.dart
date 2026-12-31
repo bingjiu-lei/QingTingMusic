@@ -230,6 +230,48 @@ void main() {
       expect(repository.requests.last.hashLikeList, isEmpty);
     },
   );
+
+  test(
+    'restoreFmSession restores queue, profile, and seen deduplication for syncFmPlayback',
+    () async {
+      final heard = _song('heard', hash: 'HASH_HEARD');
+      final current = _song('current', hash: 'HASH_CUR');
+      final next = _song('next', hash: 'HASH_NEXT');
+      final fresh = _song('fresh', hash: 'HASH_FRESH');
+      final repository = _RecordingFmRepository([
+        PersonalFmBatch(songs: [heard, current, fresh], markList: 'm-restored'),
+      ]);
+      final controller = RecommendationController(repository);
+
+      controller.restoreFmSession(
+        songs: [current, next],
+        seenSongs: [heard, current, next],
+        mode: 'small',
+        songPoolId: 1,
+      );
+
+      expect(controller.fmMode, 'small');
+      expect(controller.fmSongPoolId, 1);
+      expect(controller.fmSongs.map((s) => s.id), [current.id, next.id]);
+
+      final additions = await controller.syncFmPlayback(
+        current,
+        previousSong: heard,
+        playtimeSeconds: 95,
+        isOverplay: false,
+      );
+
+      expect(additions.map((s) => s.id), [fresh.id]);
+      expect(controller.fmSongs.map((s) => s.id), [
+        current.id,
+        next.id,
+        fresh.id,
+      ]);
+      expect(repository.requests.single.action, 'play');
+      expect(repository.requests.single.mode, 'small');
+      expect(repository.requests.single.songPoolId, 1);
+    },
+  );
 }
 
 Song _song(String id, {String? hash}) => Song(

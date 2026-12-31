@@ -487,6 +487,29 @@ class RecommendationController extends ChangeNotifier {
     );
   }
 
+  void restoreFmSession({
+    required List<Song> songs,
+    Iterable<Song> seenSongs = const [],
+    String mode = 'normal',
+    int songPoolId = 0,
+  }) {
+    if (songs.isEmpty) return;
+    _fmRequestVersion++;
+    fmMode = mode;
+    fmSongPoolId = songPoolId;
+    fmSongs = List<Song>.from(songs);
+    fmError = null;
+    loadingFm = false;
+    _fmHasLoggedIn = true;
+    for (final song in seenSongs) {
+      _recordFmSeenKey(_songKey(song));
+    }
+    for (final song in songs) {
+      _recordFmSeenKey(_songKey(song));
+    }
+    notifyListeners();
+  }
+
   void clearAccountState() {
     _fmRequestVersion++;
     _dailyLoadedDate = null;

@@ -133,6 +133,8 @@ class _MusicShellState extends State<MusicShell>
   Song? _lastFmTrackedSong;
   int _lastFmTrackedPositionSeconds = 0;
   PlaybackMode? _playbackModeBeforeFm;
+  static const String _prefFmSession = 'fmSessionState';
+  late final Future<void> _playerInitFuture;
   String? _activeUserId;
   bool _resettingAccountState = false;
   bool _showingUpdateDialog = false;
@@ -256,7 +258,7 @@ class _MusicShellState extends State<MusicShell>
     _loadWindowPreferences();
     _loadDeveloperMode();
     searchController.initialize();
-    playerController.initialize();
+    _playerInitFuture = playerController.initialize();
     _sessionExpiredSubscription = SessionExpiredService.stream.listen((_) {
       if (mounted) unawaited(_showAuthExpiredDialog());
     });
@@ -309,6 +311,9 @@ class _MusicShellState extends State<MusicShell>
     // Keep the disk snapshot for fast first paint, but always refresh the
     // library once when a new app process starts.
     await libraryController.ensureLoaded(LibrarySection.songs, refresh: true);
+    await _playerInitFuture;
+    if (!mounted) return;
+    await _restoreFmSessionIfNeeded();
     unawaited(recommendationController.loadDaily());
     if (widget.enableWindowControls) {
       unawaited(_startIdlePrewarm());
@@ -893,6 +898,66 @@ class _MusicShellState extends State<MusicShell>
     _scheduleDesktopLyricsSync();
   }
 
+  void _persistFmSessionState() {
+    if (_isFmSession) {
+      unawaited(
+        _preferences.write(_prefFmSession, {
+          'active': true,
+          'mode': recommendationController.fmMode,
+          'songPoolId': recommendationController.fmSongPoolId,
+          'playbackModeBeforeFm': _playbackModeBeforeFm?.name,
+        }),
+      );
+    } else {
+      unawaited(_preferences.write(_prefFmSession, null));
+    }
+  }
+
+  Future<void> _restoreFmSessionIfNeeded() async {
+    final raw = await _preferences.read(_prefFmSession);
+    if (raw is! Map || raw['active'] != true) return;
+    final current = playerController.currentSong;
+    final queue = playerController.queue;
+    if (current == null || queue.isEmpty) {
+      unawaited(_preferences.write(_prefFmSession, null));
+      return;
+    }
+    final currentIndex = queue.indexWhere((song) => song.id == current.id);
+    if (currentIndex < 0) {
+      unawaited(_preferences.write(_prefFmSession, null));
+      return;
+    }
+    final remaining = queue.sublist(currentIndex);
+    final mode = raw['mode']?.toString() ?? 'normal';
+    final songPoolId = int.tryParse(raw['songPoolId']?.toString() ?? '') ?? 0;
+    final previousModeName = raw['playbackModeBeforeFm']?.toString();
+    PlaybackMode? previousMode;
+    if (previousModeName != null) {
+      for (final candidate in PlaybackMode.values) {
+        if (candidate.name == previousModeName) {
+          previousMode = candidate;
+          break;
+        }
+      }
+    }
+    _isFmSession = true;
+    _playbackModeBeforeFm = previousMode;
+    _lastFmSyncSongId = null;
+    _lastFmTrackedSong = current;
+    _lastFmTrackedPositionSeconds = playerController.position.inSeconds;
+    recommendationController.restoreFmSession(
+      songs: remaining,
+      seenSongs: queue,
+      mode: mode,
+      songPoolId: songPoolId,
+    );
+    playerController.setPlaybackMode(PlaybackMode.sequence);
+    if (remaining.length <= 2 &&
+        (authController?.isLoggedIn ?? widget.useDemoData)) {
+      unawaited(_maintainFmQueue(current));
+    }
+  }
+
   Future<void> _maintainFmQueue(Song song) async {
     if (_lastFmSyncSongId == song.id) return;
     _lastFmSyncSongId = song.id;
@@ -961,6 +1026,7 @@ class _MusicShellState extends State<MusicShell>
       _lastFmTrackedSong = null;
       _lastFmTrackedPositionSeconds = 0;
       _playbackModeBeforeFm = null;
+      _persistFmSessionState();
       if (!mounted) return;
       setState(() {
         detailTitle = null;
@@ -1011,6 +1077,7 @@ class _MusicShellState extends State<MusicShell>
     _lastFmTrackedSong = null;
     _lastFmTrackedPositionSeconds = 0;
     _playbackModeBeforeFm = null;
+    _persistFmSessionState();
     if (previousMode != null) playerController.setPlaybackMode(previousMode);
     await _playFromQueue(song, sourceQueue);
   }
@@ -1022,6 +1089,7 @@ class _MusicShellState extends State<MusicShell>
     _lastFmTrackedSong = null;
     _lastFmTrackedPositionSeconds = 0;
     _playbackModeBeforeFm = null;
+    _persistFmSessionState();
     if (previousMode != null) playerController.setPlaybackMode(previousMode);
     await playerController.insertAndPlaySong(song);
   }
@@ -1036,6 +1104,7 @@ class _MusicShellState extends State<MusicShell>
     _lastFmTrackedSong = null;
     _lastFmTrackedPositionSeconds = 0;
     _playbackModeBeforeFm = null;
+    _persistFmSessionState();
     if (previousMode != null) playerController.setPlaybackMode(previousMode);
     await playerController.playAll(songs);
   }
@@ -1047,6 +1116,7 @@ class _MusicShellState extends State<MusicShell>
     _lastFmSyncSongId = null;
     _lastFmTrackedSong = null;
     _lastFmTrackedPositionSeconds = 0;
+    _persistFmSessionState();
     playerController.setPlaybackMode(PlaybackMode.sequence);
     await _playFromQueue(song, sourceQueue);
   }
@@ -1376,9 +1446,11 @@ class _MusicShellState extends State<MusicShell>
         );
       }
       if (song.isMv) {
-        _showNotice(desired ? '已收藏到我的MV' : '已取消收藏MV');
+        _showNotice(isNowFavorite ? '已收藏到我的MV' : '已取消收藏MV');
       } else if (isCustomSource) {
-        _showNotice(desired ? '已收藏到其他音源' : '已取消收藏');
+        _showNotice(isNowFavorite ? '已收藏到其他音源' : '已取消收藏');
+      } else {
+        _showNotice(isNowFavorite ? '已收藏到我喜欢' : '已取消收藏');
       }
     } catch (error) {
       _applyFavoriteState(song, previous);
