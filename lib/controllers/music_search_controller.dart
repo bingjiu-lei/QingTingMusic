@@ -215,6 +215,90 @@ class MusicSearchController extends ChangeNotifier {
     final query = (value ?? keyword).trim();
     if (query.isEmpty) return;
 
+    final isSongCategory =
+        category == SearchCategory.song || category == SearchCategory.bilibili;
+    if (isSongCategory) {
+      final cacheKey = category == SearchCategory.bilibili
+          ? '${otherSource.name}:$query'
+          : query;
+      final sessionSongs = _sessionSongResults[cacheKey];
+      final cached = _usableSongCache(sessionSongs)
+          ? sessionSongs
+          : _songCache[cacheKey];
+      if (_usableSongCache(cached)) {
+        final songs = cached!;
+        _suggestionRequest++;
+        if (!preserveKeyword) {
+          keyword = query;
+        }
+        activeQuery = query;
+        suggestions = const [];
+        hasSearched = true;
+        isLoading = false;
+        isLoadingMore = false;
+        loadMoreError = null;
+        _nextLoadMoreRetryAt = null;
+        errorText = null;
+        requiresLogin = false;
+        _searchRequest++;
+        results = songs;
+        catalogResults = const [];
+        _songPages.putIfAbsent(cacheKey, () => 1);
+        _songHasMore.putIfAbsent(
+          cacheKey,
+          () => _initialHasMoreForSongs(category, songs),
+        );
+        _sessionSongResults.putIfAbsent(cacheKey, () => songs);
+        history = [
+          query,
+          ...history.where((item) => item != query),
+        ].take(SearchHistoryService.maxItems).toList();
+        notifyListeners();
+        unawaited(historyService.save(history));
+        if (category == SearchCategory.song) {
+          unawaited(_prefetchCatalog(query));
+        }
+        return;
+      }
+    } else {
+      final key = '${category.name}:$query';
+      final sessionCatalog = _sessionCatalogResults[key];
+      final cached = (sessionCatalog != null && sessionCatalog.isNotEmpty)
+          ? sessionCatalog
+          : _catalogCache[key];
+      if (cached != null && cached.isNotEmpty) {
+        _suggestionRequest++;
+        if (!preserveKeyword) {
+          keyword = query;
+        }
+        activeQuery = query;
+        suggestions = const [];
+        hasSearched = true;
+        isLoading = false;
+        isLoadingMore = false;
+        loadMoreError = null;
+        _nextLoadMoreRetryAt = null;
+        errorText = null;
+        requiresLogin = false;
+        _searchRequest++;
+        catalogResults = cached;
+        results = const [];
+        _catalogPages.putIfAbsent(key, () => 1);
+        _catalogHasMore.putIfAbsent(
+          key,
+          () => _initialHasMoreForCatalog(cached),
+        );
+        _sessionCatalogResults.putIfAbsent(key, () => cached);
+        history = [
+          query,
+          ...history.where((item) => item != query),
+        ].take(SearchHistoryService.maxItems).toList();
+        notifyListeners();
+        unawaited(historyService.save(history));
+        return;
+      }
+    }
+
     _suggestionRequest++;
     if (!preserveKeyword) {
       keyword = query;
@@ -232,8 +316,7 @@ class MusicSearchController extends ChangeNotifier {
     final request = ++_searchRequest;
 
     try {
-      if (category == SearchCategory.song ||
-          category == SearchCategory.bilibili) {
+      if (isSongCategory) {
         final cacheKey = category == SearchCategory.bilibili
             ? '${otherSource.name}:$query'
             : query;
@@ -256,30 +339,19 @@ class MusicSearchController extends ChangeNotifier {
                 .catchError((_) => null);
           }
         }
-        final sessionSongs = _sessionSongResults[cacheKey];
-        final cached = _usableSongCache(sessionSongs)
-            ? sessionSongs
-            : _songCache[cacheKey];
-        final usedCache = _usableSongCache(cached);
-        final songs = usedCache
-            ? cached!
-            : (category == SearchCategory.bilibili
-                  ? (otherSource == OtherSourceSubCategory.netease
-                        ? await repository.searchNeteaseSongs(
-                            query,
-                            page: 1,
-                            pageSize: _pageSize,
-                          )
-                        : await repository.searchBilibiliSongs(
-                            query,
-                            page: 1,
-                            pageSize: _pageSize,
-                          ))
-                  : await repository.searchSongs(
+        final songs = category == SearchCategory.bilibili
+            ? (otherSource == OtherSourceSubCategory.netease
+                  ? await repository.searchNeteaseSongs(
                       query,
                       page: 1,
                       pageSize: _pageSize,
-                    ));
+                    )
+                  : await repository.searchBilibiliSongs(
+                      query,
+                      page: 1,
+                      pageSize: _pageSize,
+                    ))
+            : await repository.searchSongs(query, page: 1, pageSize: _pageSize);
         if (artistFuture != null) {
           await artistFuture.timeout(
             const Duration(milliseconds: 350),
@@ -289,63 +361,43 @@ class MusicSearchController extends ChangeNotifier {
         // 请求已被更新的搜索作废时不回写，避免先发后至覆盖新结果。
         if (request != _searchRequest) return;
         results = songs;
-        if (!usedCache) {
-          _songPages[cacheKey] = 1;
-          _songHasMore[cacheKey] = _initialHasMoreForSongs(category, songs);
-          if (results.isNotEmpty) {
-            _songCache[cacheKey] = results;
-            _sessionSongResults[cacheKey] = results;
-          }
-        } else {
-          _songPages.putIfAbsent(cacheKey, () => 1);
-          _songHasMore.putIfAbsent(
-            cacheKey,
-            () => _initialHasMoreForSongs(category, songs),
-          );
-          _sessionSongResults.putIfAbsent(cacheKey, () => songs);
+        _songPages[cacheKey] = 1;
+        _songHasMore[cacheKey] = _initialHasMoreForSongs(category, songs);
+        if (results.isNotEmpty) {
+          _songCache[cacheKey] = results;
+          _sessionSongResults[cacheKey] = results;
+          unawaited(cacheService.save(_songCache, _catalogCache));
         }
-        unawaited(cacheService.save(_songCache, _catalogCache));
         catalogResults = const [];
       } else {
         final key = '${category.name}:$query';
-        final sessionCatalog = _sessionCatalogResults[key];
-        final cached = (sessionCatalog != null && sessionCatalog.isNotEmpty)
-            ? sessionCatalog
-            : _catalogCache[key];
-        final usedCache = cached != null && cached.isNotEmpty;
-        final items = usedCache ? cached : await _loadCatalog(query, category);
+        final items = await _loadCatalog(query, category);
         if (request != _searchRequest) return;
         catalogResults = items;
-        if (!usedCache) {
-          _catalogPages[key] = 1;
-          _catalogHasMore[key] = _initialHasMoreForCatalog(items);
-          if (catalogResults.isNotEmpty) {
-            _catalogCache[key] = catalogResults;
-            _sessionCatalogResults[key] = catalogResults;
-          }
-        } else {
-          _catalogPages.putIfAbsent(key, () => 1);
-          _catalogHasMore.putIfAbsent(
-            key,
-            () => _initialHasMoreForCatalog(items),
-          );
-          _sessionCatalogResults.putIfAbsent(key, () => items);
+        _catalogPages[key] = 1;
+        _catalogHasMore[key] = _initialHasMoreForCatalog(items);
+        if (catalogResults.isNotEmpty) {
+          _catalogCache[key] = catalogResults;
+          _sessionCatalogResults[key] = catalogResults;
+          unawaited(cacheService.save(_songCache, _catalogCache));
         }
-        unawaited(cacheService.save(_songCache, _catalogCache));
         results = const [];
       }
     } on AuthenticationRequiredException {
       if (request != _searchRequest) return;
       results = const [];
+      catalogResults = const [];
       requiresLogin = true;
       errorText = '登录后即可搜索完整歌曲';
     } on KugouApiException catch (error) {
       if (request != _searchRequest) return;
       results = const [];
+      catalogResults = const [];
       errorText = error.message;
     } catch (_) {
       if (request != _searchRequest) return;
       results = const [];
+      catalogResults = const [];
       errorText = '搜索失败，请稍后重试';
     } finally {
       if (request == _searchRequest) isLoading = false;
@@ -484,9 +536,12 @@ class MusicSearchController extends ChangeNotifier {
     if (category == value) return;
     category = value;
     _searchRequest++;
+    isLoading = false;
     isLoadingMore = false;
     loadMoreError = null;
     _nextLoadMoreRetryAt = null;
+    errorText = null;
+    requiresLogin = false;
     if (hasSearched && activeQuery.trim().isNotEmpty) {
       final query = activeQuery.trim();
       if (value == SearchCategory.song || value == SearchCategory.bilibili) {
@@ -508,6 +563,10 @@ class MusicSearchController extends ChangeNotifier {
           notifyListeners();
           return;
         }
+        results = const [];
+        catalogResults = const [];
+        await search(query, true);
+        return;
       }
       final key = '${value.name}:$query';
       final cached = (_sessionCatalogResults[key]?.isNotEmpty == true)
@@ -525,6 +584,8 @@ class MusicSearchController extends ChangeNotifier {
         notifyListeners();
         return;
       }
+      results = const [];
+      catalogResults = const [];
       await search(query, true);
     } else {
       notifyListeners();
@@ -536,9 +597,12 @@ class MusicSearchController extends ChangeNotifier {
     if (otherSource == source) return;
     otherSource = source;
     _searchRequest++;
+    isLoading = false;
     isLoadingMore = false;
     loadMoreError = null;
     _nextLoadMoreRetryAt = null;
+    errorText = null;
+    requiresLogin = false;
     if (category == SearchCategory.bilibili) {
       final query = activeQuery.trim();
       if (hasSearched && query.isNotEmpty) {
@@ -558,6 +622,8 @@ class MusicSearchController extends ChangeNotifier {
           notifyListeners();
           return;
         }
+        results = const [];
+        catalogResults = const [];
         unawaited(search(query, true));
         return;
       }
@@ -566,6 +632,7 @@ class MusicSearchController extends ChangeNotifier {
   }
 
   Future<void> _prefetchCatalog(String query) async {
+    var updated = false;
     for (final value in [
       SearchCategory.artist,
       SearchCategory.playlist,
@@ -579,7 +646,7 @@ class MusicSearchController extends ChangeNotifier {
         _catalogCache[key] = items;
         _catalogPages[key] = 1;
         _catalogHasMore[key] = _initialHasMoreForCatalog(items);
-        unawaited(cacheService.save(_songCache, _catalogCache));
+        updated = true;
         if (activeQuery == query && hasSearched) {
           if (category == value) {
             catalogResults = _catalogCache[key]!;
@@ -591,6 +658,9 @@ class MusicSearchController extends ChangeNotifier {
           }
         }
       } catch (_) {}
+    }
+    if (updated) {
+      unawaited(cacheService.save(_songCache, _catalogCache));
     }
   }
 
@@ -627,6 +697,7 @@ class MusicSearchController extends ChangeNotifier {
   }
 
   void invalidateCachedResults() {
+    _searchRequest++;
     _songCache.clear();
     _sessionSongResults.clear();
     _songPages.clear();
@@ -636,6 +707,7 @@ class MusicSearchController extends ChangeNotifier {
     _catalogPages.clear();
     _catalogHasMore.clear();
     _catalogRequests.clear();
+    isLoading = false;
     isLoadingMore = false;
     loadMoreError = null;
     _nextLoadMoreRetryAt = null;
@@ -649,6 +721,8 @@ class MusicSearchController extends ChangeNotifier {
   }
 
   void clearAccountState() {
+    _suggestionRequest++;
+    _searchRequest++;
     keyword = '';
     activeQuery = '';
     suggestions = const [];

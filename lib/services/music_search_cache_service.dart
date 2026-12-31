@@ -14,6 +14,7 @@ class MusicSearchCache {
 
 class MusicSearchCacheService {
   File get _file => AppStorageService.file('search-cache.json');
+  Future<void> _writeQueue = Future.value();
 
   Future<MusicSearchCache> load() async {
     if (!await _file.exists()) return const MusicSearchCache();
@@ -32,21 +33,23 @@ class MusicSearchCacheService {
   Future<void> save(
     Map<String, List<Song>> songs,
     Map<String, List<SearchCatalogItem>> catalogs,
-  ) async {
-    await _file.parent.create(recursive: true);
-    await _file.writeAsString(
-      jsonEncode({
-        'songs': songs.map(
-          (key, value) =>
-              MapEntry(key, value.map((item) => item.toJson()).toList()),
-        ),
-        'catalogs': catalogs.map(
-          (key, value) =>
-              MapEntry(key, value.map((item) => item.toJson()).toList()),
-        ),
-      }),
-      flush: true,
-    );
+  ) {
+    final payload = jsonEncode({
+      'songs': songs.map(
+        (key, value) =>
+            MapEntry(key, value.map((item) => item.toJson()).toList()),
+      ),
+      'catalogs': catalogs.map(
+        (key, value) =>
+            MapEntry(key, value.map((item) => item.toJson()).toList()),
+      ),
+    });
+    final writeTask = _writeQueue.then((_) async {
+      await _file.parent.create(recursive: true);
+      await _file.writeAsString(payload);
+    });
+    _writeQueue = writeTask.catchError((_) {});
+    return writeTask;
   }
 
   Map<String, List<T>> _decodeMap<T>(

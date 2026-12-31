@@ -290,3 +290,119 @@ class _CatalogImage extends StatelessWidget {
     );
   }
 }
+
+class SearchCatalogSkeleton extends StatefulWidget {
+  const SearchCatalogSkeleton({
+    super.key,
+    this.circularThumb = false,
+    this.rowCount = 7,
+  });
+
+  final bool circularThumb;
+  final int rowCount;
+
+  @override
+  State<SearchCatalogSkeleton> createState() => _SearchCatalogSkeletonState();
+}
+
+class _SearchCatalogSkeletonState extends State<SearchCatalogSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1050),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = AppColors.isDark;
+    final primaryBar = AppColors.text.withValues(alpha: isDark ? 0.085 : 0.065);
+    final secondaryBar = AppColors.text.withValues(
+      alpha: isDark ? 0.055 : 0.042,
+    );
+    final coverFill = AppColors.primary.withValues(alpha: isDark ? 0.10 : 0.06);
+
+    return AnimatedBuilder(
+      animation: _pulse,
+      builder: (context, child) {
+        final t = Curves.easeInOut.transform(_pulse.value);
+        return Opacity(opacity: 0.58 + 0.42 * t, child: child);
+      },
+      child: ListView.builder(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(6, 4, 6, 12),
+        itemCount: widget.rowCount,
+        itemExtent: 65.0,
+        itemBuilder: (context, index) {
+          final titleWidth = 140.0 + ((index * 31) % 88);
+          final subtitleWidth = 84.0 + ((index * 23) % 64);
+          return Column(
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: coverFill,
+                          borderRadius: BorderRadius.circular(
+                            widget.circularThumb ? 24 : AppRadius.sm,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: titleWidth,
+                              height: 12,
+                              decoration: BoxDecoration(
+                                color: primaryBar,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Container(
+                              width: subtitleWidth,
+                              height: 9.5,
+                              decoration: BoxDecoration(
+                                color: secondaryBar,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: secondaryBar,
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                  ),
+                ),
+              ),
+              Divider(
+                height: 1,
+                thickness: 0.5,
+                color: AppColors.divider.withValues(alpha: isDark ? 0.72 : 0.8),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}

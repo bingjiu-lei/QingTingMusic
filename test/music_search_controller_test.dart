@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qing_ting_music/controllers/music_search_controller.dart';
 import 'package:qing_ting_music/data/demo_music_repository.dart';
@@ -20,6 +22,7 @@ class _MemoryHistoryService extends SearchHistoryService {
 
 class _MemorySearchCacheService extends MusicSearchCacheService {
   MusicSearchCache stored = const MusicSearchCache();
+  int saveCalls = 0;
 
   @override
   Future<MusicSearchCache> load() async => stored;
@@ -29,6 +32,7 @@ class _MemorySearchCacheService extends MusicSearchCacheService {
     Map<String, List<Song>> songs,
     Map<String, List<SearchCatalogItem>> catalogs,
   ) async {
+    saveCalls++;
     stored = MusicSearchCache(
       songs: {
         for (final entry in songs.entries) entry.key: List.of(entry.value),
@@ -161,6 +165,98 @@ class _PagedSearchRepository extends DemoMusicRepository {
           category: category,
         ),
       ];
+    }
+    return const [];
+  }
+}
+
+class _ControllableSearchRepository extends DemoMusicRepository {
+  Completer<List<Song>>? pendingBilibili;
+  Completer<List<SearchCatalogItem>>? pendingAlbum;
+  Completer<List<SearchCatalogItem>>? pendingArtist;
+  bool failBilibili = false;
+
+  @override
+  Future<List<Song>> searchSongs(
+    String keyword, {
+    int page = 1,
+    int pageSize = 30,
+  }) async {
+    return List.generate(
+      pageSize,
+      (i) => Song(
+        id: 'song-$i',
+        title: 'Song $i',
+        artist: 'Artist',
+        album: 'Album',
+        duration: const Duration(minutes: 3),
+        audioUrl: '',
+        hash: 'hash-$i',
+        coverUrl: 'https://example.com/song-$i.jpg',
+      ),
+    );
+  }
+
+  @override
+  Future<List<Song>> searchBilibiliSongs(
+    String keyword, {
+    int page = 1,
+    int pageSize = 30,
+  }) async {
+    if (failBilibili) {
+      throw Exception('bilibili error');
+    }
+    if (pendingBilibili != null) {
+      return pendingBilibili!.future;
+    }
+    return const [];
+  }
+
+  @override
+  Future<List<Song>> searchNeteaseSongs(
+    String keyword, {
+    int page = 1,
+    int pageSize = 30,
+  }) async {
+    return const [
+      Song(
+        id: 'netease-0',
+        title: 'Netease 0',
+        artist: 'Artist',
+        album: 'Album',
+        duration: Duration(minutes: 3),
+        audioUrl: '',
+        coverUrl: 'https://example.com/n0.jpg',
+        playbackSource: 'netease',
+      ),
+    ];
+  }
+
+  @override
+  Future<List<SearchCatalogItem>> searchCatalog(
+    String keyword,
+    SearchCategory category, {
+    int page = 1,
+    int pageSize = 30,
+  }) async {
+    if (category == SearchCategory.artist) {
+      if (pendingArtist != null) {
+        return pendingArtist!.future;
+      }
+      return const [];
+    }
+    if (category == SearchCategory.playlist) {
+      return const [
+        SearchCatalogItem(
+          id: 'pl-0',
+          title: 'Playlist 0',
+          subtitle: '10首',
+          category: SearchCategory.playlist,
+        ),
+      ];
+    }
+    if (category == SearchCategory.album && pendingAlbum != null) {
+      return pendingAlbum!.future;
     }
     return const [];
   }
@@ -392,6 +488,211 @@ void main() {
       expect(controller.category, SearchCategory.playlist);
       expect(controller.catalogResults.length, 30);
       expect(controller.isLoadingMore, isFalse);
+    },
+  );
+
+  test(
+    'switching back to cached song tab clears stuck isLoading and stale results',
+    () async {
+      final repo = _ControllableSearchRepository();
+      final controller = MusicSearchController(
+        repository: repo,
+        historyService: _MemoryHistoryService(),
+        cacheService: _MemorySearchCacheService(),
+      );
+
+      await controller.search('idle');
+      expect(controller.results.length, 30);
+      expect(controller.isLoading, isFalse);
+      expect(controller.canLoadMore, isTrue);
+
+      // Switch to uncached bilibili with pending request: clears old songs immediately.
+      final pendingBili = Completer<List<Song>>();
+      repo.pendingBilibili = pendingBili;
+      final biliSwitch = controller.selectCategory(SearchCategory.bilibili);
+      expect(controller.isLoading, isTrue);
+      expect(controller.results, isEmpty);
+
+      // Switch back to cached song before bilibili completes.
+      await controller.selectCategory(SearchCategory.song);
+      expect(controller.isLoading, isFalse);
+      expect(controller.canLoadMore, isTrue);
+      expect(controller.results.length, 30);
+      expect(controller.results.first.id, 'song-0');
+
+      // Completing the cancelled bilibili request must not overwrite songs or re-stick isLoading.
+      pendingBili.complete(const [
+        Song(
+          id: 'stale-bili',
+          title: 'Stale Bili',
+          artist: 'UP',
+          album: 'Bilibili',
+          duration: Duration(minutes: 2),
+          audioUrl: '',
+          coverUrl: 'https://example.com/bili.jpg',
+          playbackSource: 'bilibili',
+        ),
+      ]);
+      await biliSwitch;
+      expect(controller.isLoading, isFalse);
+      expect(controller.canLoadMore, isTrue);
+      expect(controller.results.length, 30);
+      expect(controller.results.first.id, 'song-0');
+    },
+  );
+
+  test(
+    'switching between catalog tabs clears old catalog results while loading',
+    () async {
+      final repo = _ControllableSearchRepository();
+      final controller = MusicSearchController(
+        repository: repo,
+        historyService: _MemoryHistoryService(),
+        cacheService: _MemorySearchCacheService(),
+      );
+
+      controller.category = SearchCategory.playlist;
+      await controller.search('idle');
+      expect(controller.catalogResults.length, 1);
+      expect(controller.catalogResults.first.id, 'pl-0');
+
+      final pendingAlbum = Completer<List<SearchCatalogItem>>();
+      repo.pendingAlbum = pendingAlbum;
+      final albumSwitch = controller.selectCategory(SearchCategory.album);
+      expect(controller.isLoading, isTrue);
+      expect(controller.catalogResults, isEmpty);
+
+      pendingAlbum.complete(const [
+        SearchCatalogItem(
+          id: 'album-0',
+          title: 'Album 0',
+          subtitle: 'Artist',
+          category: SearchCategory.album,
+        ),
+      ]);
+      await albumSwitch;
+      expect(controller.isLoading, isFalse);
+      expect(controller.catalogResults.length, 1);
+      expect(controller.catalogResults.first.id, 'album-0');
+    },
+  );
+
+  test(
+    'switching to cached category or other source clears error and loading state',
+    () async {
+      final repo = _ControllableSearchRepository();
+      final controller = MusicSearchController(
+        repository: repo,
+        historyService: _MemoryHistoryService(),
+        cacheService: _MemorySearchCacheService(),
+      );
+
+      await controller.search('idle');
+      expect(controller.results.length, 30);
+
+      // Fail on bilibili tab -> switch back to cached song clears errorText.
+      repo.failBilibili = true;
+      await controller.selectCategory(SearchCategory.bilibili);
+      expect(controller.errorText, isNotNull);
+
+      await controller.selectCategory(SearchCategory.song);
+      expect(controller.errorText, isNull);
+      expect(controller.requiresLogin, isFalse);
+      expect(controller.isLoading, isFalse);
+      expect(controller.results.length, 30);
+
+      // Prime netease cache under bilibili category.
+      repo.failBilibili = false;
+      controller.category = SearchCategory.bilibili;
+      controller.otherSource = OtherSourceSubCategory.netease;
+      await controller.search('idle', true);
+      expect(controller.results.first.id, 'netease-0');
+
+      // Switch to bilibili with a pending request, then switch back to cached netease.
+      final pendingBili = Completer<List<Song>>();
+      repo.pendingBilibili = pendingBili;
+      controller.selectOtherSource(OtherSourceSubCategory.bilibili);
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.isLoading, isTrue);
+      expect(controller.results, isEmpty);
+
+      controller.selectOtherSource(OtherSourceSubCategory.netease);
+      expect(controller.isLoading, isFalse);
+      expect(controller.errorText, isNull);
+      expect(controller.requiresLogin, isFalse);
+      expect(controller.results.first.id, 'netease-0');
+
+      // Failing or completing stale bilibili request does not pollute netease tab.
+      pendingBili.complete(const []);
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.isLoading, isFalse);
+      expect(controller.errorText, isNull);
+      expect(controller.results.first.id, 'netease-0');
+    },
+  );
+
+  test(
+    'cache hit via useHistory completes immediately without loading flash, artist blocking, or redundant save',
+    () async {
+      final repo = _ControllableSearchRepository();
+      final pendingArtist = Completer<List<SearchCatalogItem>>();
+      repo.pendingArtist = pendingArtist;
+      final cache = _MemorySearchCacheService()
+        ..stored = const MusicSearchCache(
+          songs: {
+            'hit artist': [
+              Song(
+                id: 'hit-0',
+                title: 'Hit Song',
+                artist: 'Hit Artist',
+                album: 'Hit Album',
+                duration: Duration(minutes: 3),
+                audioUrl: '',
+                hash: 'hit-hash-0',
+                coverUrl: 'https://example.com/hit.jpg',
+              ),
+            ],
+          },
+        );
+      final controller = MusicSearchController(
+        repository: repo,
+        historyService: _MemoryHistoryService(),
+        cacheService: cache,
+      );
+      await controller.initialize();
+
+      final loadingStates = <bool>[];
+      var notifyCount = 0;
+      controller.addListener(() {
+        notifyCount++;
+        loadingStates.add(controller.isLoading);
+      });
+
+      final savesBefore = cache.saveCalls;
+      // Must finish without waiting for pendingArtist.
+      await controller.useHistory('hit artist');
+
+      expect(controller.hasSearched, isTrue);
+      expect(controller.activeQuery, 'hit artist');
+      expect(controller.results.length, 1);
+      expect(controller.results.first.id, 'hit-0');
+      expect(loadingStates, [false]);
+      expect(cache.saveCalls, savesBefore);
+      expect(controller.matchedArtist, isNull);
+
+      final notifiesBeforeArtist = notifyCount;
+      pendingArtist.complete(const [
+        SearchCatalogItem(
+          id: 'artist-hit',
+          title: 'Hit Artist',
+          subtitle: '歌手',
+          category: SearchCategory.artist,
+        ),
+      ]);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(controller.matchedArtist?.id, 'artist-hit');
+      expect(notifyCount, greaterThan(notifiesBeforeArtist));
     },
   );
 }

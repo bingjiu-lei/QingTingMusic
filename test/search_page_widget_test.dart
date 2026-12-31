@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qing_ting_music/controllers/music_search_controller.dart';
@@ -7,6 +9,8 @@ import 'package:qing_ting_music/models/song.dart';
 import 'package:qing_ting_music/pages/search_page.dart';
 import 'package:qing_ting_music/services/music_search_cache_service.dart';
 import 'package:qing_ting_music/services/search_history_service.dart';
+import 'package:qing_ting_music/widgets/search_catalog_list.dart';
+import 'package:qing_ting_music/widgets/song_panel.dart';
 
 class _MemoryHistoryService extends SearchHistoryService {
   List<String> _items = const [];
@@ -95,7 +99,114 @@ Widget _buildTestApp(MusicSearchController controller) {
   );
 }
 
+class _PendingSearchRepository extends DemoMusicRepository {
+  Completer<List<Song>>? pendingSongs;
+  Completer<List<SearchCatalogItem>>? pendingCatalog;
+
+  @override
+  Future<List<Song>> searchSongs(
+    String keyword, {
+    int page = 1,
+    int pageSize = 30,
+  }) async {
+    if (pendingSongs != null) {
+      return pendingSongs!.future;
+    }
+    return const [];
+  }
+
+  @override
+  Future<List<SearchCatalogItem>> searchCatalog(
+    String keyword,
+    SearchCategory category, {
+    int page = 1,
+    int pageSize = 30,
+  }) async {
+    if (pendingCatalog != null) {
+      return pendingCatalog!.future;
+    }
+    return const [];
+  }
+}
+
 void main() {
+  testWidgets(
+    'loading states use unified breathing skeletons without header spinner',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final repository = _PendingSearchRepository()
+        ..pendingSongs = Completer<List<Song>>();
+      final controller = MusicSearchController(
+        repository: repository,
+        historyService: _MemoryHistoryService(),
+        cacheService: _MemorySearchCacheService(),
+      );
+
+      await tester.pumpWidget(_buildTestApp(controller));
+
+      // Trigger song search loading with no existing data.
+      final songSearchFuture = controller.search('王菲');
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final songSkeletonFinder = find.byType(SongPanelSkeleton);
+      expect(songSkeletonFinder, findsOneWidget);
+      final songSkeleton = tester.widget<SongPanelSkeleton>(songSkeletonFinder);
+      expect(songSkeleton.wrapInPanel, isFalse);
+      expect(songSkeleton.showAlbum, isTrue);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+
+      repository.pendingSongs!.complete([
+        const Song(
+          id: 'song-1',
+          title: '红豆',
+          artist: '王菲',
+          album: '唱游',
+          duration: Duration(minutes: 4),
+          audioUrl: '',
+          hash: 'hash-1',
+          coverUrl: '',
+        ),
+      ]);
+      await songSearchFuture;
+      await tester.pumpAndSettle();
+
+      // Switch to artist tab with pending request -> SearchCatalogSkeleton(circularThumb: true).
+      repository.pendingCatalog = Completer<List<SearchCatalogItem>>();
+      controller.selectCategory(SearchCategory.artist);
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final artistSkeletonFinder = find.byType(SearchCatalogSkeleton);
+      expect(artistSkeletonFinder, findsOneWidget);
+      final artistSkeleton = tester.widget<SearchCatalogSkeleton>(
+        artistSkeletonFinder,
+      );
+      expect(artistSkeleton.circularThumb, isTrue);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+
+      repository.pendingCatalog!.complete(const []);
+      await tester.pumpAndSettle();
+
+      // Switch to playlist tab with pending request -> SearchCatalogSkeleton(circularThumb: false).
+      repository.pendingCatalog = Completer<List<SearchCatalogItem>>();
+      controller.selectCategory(SearchCategory.playlist);
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final playlistSkeletonFinder = find.byType(SearchCatalogSkeleton);
+      expect(playlistSkeletonFinder, findsOneWidget);
+      final playlistSkeleton = tester.widget<SearchCatalogSkeleton>(
+        playlistSkeletonFinder,
+      );
+      expect(playlistSkeleton.circularThumb, isFalse);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+
+      repository.pendingCatalog!.complete(const []);
+      await tester.pumpAndSettle();
+    },
+  );
   testWidgets(
     'clicking floating suggestion over existing results executes search',
     (tester) async {

@@ -55,11 +55,13 @@ class SearchPage extends StatefulWidget {
 }
 
 class _SearchPageState extends State<SearchPage> {
+  static const double _searchBarHeight = 54.0;
+  static const double _resultsTop = _searchBarHeight + 16.0;
+
   late final TextEditingController _textController;
   late final FocusNode _focusNode;
   final Object _searchTapRegionGroup = Object();
-  Timer? _searchTransitionTimer;
-  bool _isTransitioningToSearch = false;
+  double _lastPromptTopGap = 0.0;
   bool _suppressTextListener = false;
   bool _keepBarPinned = false;
   bool _isFieldFocused = false;
@@ -134,29 +136,13 @@ class _SearchPageState extends State<SearchPage> {
     if (fillText != null) {
       _setSearchText(fillText);
     }
-    _searchTransitionTimer?.cancel();
     _suppressSuggestionsOverlay = true;
-    if (widget.controller.hasSearched || _keepBarPinned) {
-      _isTransitioningToSearch = false;
-      _keepBarPinned = true;
-      setState(() {});
-      unawaited(action());
-      return;
-    }
-    setState(() => _isTransitioningToSearch = true);
-    _searchTransitionTimer = Timer(const Duration(milliseconds: 140), () {
-      if (!mounted) return;
-      _isTransitioningToSearch = false;
-      unawaited(action());
-      if (!widget.controller.hasSearched && mounted) {
-        setState(() {});
-      }
-    });
+    _keepBarPinned = true;
+    setState(() {});
+    unawaited(action());
   }
 
   void _clearSearch() {
-    _searchTransitionTimer?.cancel();
-    _isTransitioningToSearch = false;
     _keepBarPinned = false;
     _suppressSuggestionsOverlay = true;
     _textController.clear();
@@ -177,8 +163,6 @@ class _SearchPageState extends State<SearchPage> {
     if (composing.isValid && !composing.isCollapsed) return;
     if (value.text == widget.controller.keyword) return;
 
-    _searchTransitionTimer?.cancel();
-    _isTransitioningToSearch = false;
     _suppressSuggestionsOverlay = value.text.trim().isEmpty;
     widget.controller.updateKeyword(value.text);
     if (mounted) setState(() {});
@@ -186,7 +170,6 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   void dispose() {
-    _searchTransitionTimer?.cancel();
     _textController.removeListener(_handleTextControllerChanged);
     _textController.dispose();
     _focusNode
@@ -218,99 +201,166 @@ class _SearchPageState extends State<SearchPage> {
               animation: widget.controller,
               child: searchField,
               builder: (context, field) {
-                const barTransitionDuration = Duration(milliseconds: 280);
-                const barTransitionCurve = Curves.fastOutSlowIn;
+                const barTransitionDuration = Duration(milliseconds: 220);
+                const barTransitionCurve = Curves.easeOutCubic;
                 if (widget.controller.hasSearched && !_keepBarPinned) {
                   _keepBarPinned = true;
                 }
                 final showSearchedLayout =
-                    widget.controller.hasSearched ||
-                    _isTransitioningToSearch ||
-                    _keepBarPinned;
+                    widget.controller.hasSearched || _keepBarPinned;
                 final isIdle =
                     !showSearchedLayout &&
                     widget.controller.keyword.trim().isEmpty;
+                final idleTopGap = math.min(
+                  76.0,
+                  math.max(24.0, availableHeight * 0.11),
+                );
                 final topGap = showSearchedLayout
                     ? 0.0
-                    : (isIdle
-                          ? math.min(
-                              76.0,
-                              math.max(24.0, availableHeight * 0.11),
-                            )
-                          : 16.0);
+                    : (isIdle ? idleTopGap : 16.0);
+                if (!showSearchedLayout) {
+                  _lastPromptTopGap = topGap;
+                }
                 final showOverlay = _shouldShowSuggestionsOverlay;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.center,
+                return Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.topCenter,
                   children: [
-                    // 输入框在 IME 组合期间必须保持稳定，不随搜索结果、联想状态重建。
-                    AnimatedPadding(
-                      duration: barTransitionDuration,
-                      curve: barTransitionCurve,
-                      padding: EdgeInsets.only(top: topGap),
-                      child: AnimatedContainer(
-                        duration: barTransitionDuration,
-                        curve: barTransitionCurve,
-                        constraints: BoxConstraints(
-                          maxWidth: showSearchedLayout ? 900 : 640,
+                    // 底层：结果区固定在最终几何位置，避免随上方搜索框动画逐帧挤压重排。
+                    Positioned.fill(
+                      top: _resultsTop,
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1120),
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 240),
+                            reverseDuration: const Duration(milliseconds: 90),
+                            switchInCurve: const Interval(
+                              0.22,
+                              1.0,
+                              curve: Curves.easeOutCubic,
+                            ),
+                            switchOutCurve: Curves.easeInQuad,
+                            layoutBuilder: (currentChild, previousChildren) {
+                              return Stack(
+                                alignment: Alignment.topCenter,
+                                fit: StackFit.expand,
+                                children: [...previousChildren, ?currentChild],
+                              );
+                            },
+                            transitionBuilder: (child, animation) =>
+                                FadeTransition(
+                                  opacity: animation,
+                                  child: SlideTransition(
+                                    position: Tween<Offset>(
+                                      begin: const Offset(0, 0.025),
+                                      end: Offset.zero,
+                                    ).animate(animation),
+                                    child: child,
+                                  ),
+                                ),
+                            child: widget.controller.hasSearched
+                                ? _SearchResults(
+                                    key: const ValueKey('search-results'),
+                                    controller: widget.controller,
+                                    currentSong: widget.currentSong,
+                                    isPlaying: widget.isPlaying,
+                                    onPlay: widget.onPlay,
+                                    onPlayAll: widget.onPlayAll,
+                                    onLogin: widget.onLogin,
+                                    onOpenCatalog: widget.onOpenCatalog,
+                                    onLike: widget.onLike,
+                                    onAddToPlaylist: widget.onAddToPlaylist,
+                                    onOpenArtist: widget.onOpenArtist,
+                                    onOpenAlbum: widget.onOpenAlbum,
+                                    isFavorite: widget.isFavorite,
+                                    enableMvFeature: widget.enableMvFeature,
+                                    enableBilibiliFeature:
+                                        widget.enableBilibiliFeature,
+                                  )
+                                : const SizedBox.shrink(
+                                    key: ValueKey('search-results-empty'),
+                                  ),
+                          ),
                         ),
-                        child: field,
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    Expanded(
-                      child: Stack(
-                        clipBehavior: Clip.none,
+                    // 中层：历史/空闲态联想在原地淡出，不随搜索框上移跳动。
+                    AnimatedPositioned(
+                      duration: barTransitionDuration,
+                      curve: barTransitionCurve,
+                      top: _lastPromptTopGap + _resultsTop,
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: IgnorePointer(
+                        ignoring: showSearchedLayout,
+                        child: SmoothViewSwitcher(
+                          duration: const Duration(milliseconds: 140),
+                          reverseDuration: const Duration(milliseconds: 80),
+                          beginOffset: const Offset(0, 0.008),
+                          child: _promptContent(showSearchedLayout),
+                        ),
+                      ),
+                    ),
+                    // 浮层：已有结果时输入框聚焦后的联想下拉框。
+                    Positioned(
+                      top: _resultsTop - 8,
+                      left: 0,
+                      right: 0,
+                      child: IgnorePointer(
+                        ignoring: !showOverlay,
+                        child: AnimatedOpacity(
+                          opacity: showOverlay ? 1.0 : 0.0,
+                          duration: const Duration(milliseconds: 130),
+                          curve: Curves.easeOutCubic,
+                          child: AnimatedSlide(
+                            offset: showOverlay
+                                ? Offset.zero
+                                : const Offset(0, -0.025),
+                            duration: const Duration(milliseconds: 130),
+                            curve: Curves.easeOutCubic,
+                            child: showOverlay
+                                ? TextFieldTapRegion(
+                                    child: TapRegion(
+                                      groupId: _searchTapRegionGroup,
+                                      child: _Suggestions(
+                                        values: widget.controller.suggestions,
+                                        floating: true,
+                                        maxWidth: 900,
+                                        onSelected: (value) => _triggerSearch(
+                                          () => widget.controller.search(value),
+                                          fillText: value,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                        ),
+                      ),
+                    ),
+                    // 顶层：输入框在 IME 组合期间保持稳定，不随搜索结果、联想状态重建。
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: Align(
                         alignment: Alignment.topCenter,
-                        children: [
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 1120),
-                            child: SmoothViewSwitcher(
-                              duration: const Duration(milliseconds: 180),
-                              reverseDuration: const Duration(milliseconds: 70),
-                              beginOffset: const Offset(0, 0.009),
-                              child: _content(),
+                        child: AnimatedPadding(
+                          duration: barTransitionDuration,
+                          curve: barTransitionCurve,
+                          padding: EdgeInsets.only(top: topGap),
+                          child: AnimatedContainer(
+                            duration: barTransitionDuration,
+                            curve: barTransitionCurve,
+                            constraints: BoxConstraints(
+                              maxWidth: showSearchedLayout ? 900 : 640,
                             ),
+                            child: field,
                           ),
-                          Positioned(
-                            top: -8,
-                            left: 0,
-                            right: 0,
-                            child: IgnorePointer(
-                              ignoring: !showOverlay,
-                              child: AnimatedOpacity(
-                                opacity: showOverlay ? 1.0 : 0.0,
-                                duration: const Duration(milliseconds: 130),
-                                curve: Curves.easeOutCubic,
-                                child: AnimatedSlide(
-                                  offset: showOverlay
-                                      ? Offset.zero
-                                      : const Offset(0, -0.025),
-                                  duration: const Duration(milliseconds: 130),
-                                  curve: Curves.easeOutCubic,
-                                  child: showOverlay
-                                      ? TextFieldTapRegion(
-                                          child: TapRegion(
-                                            groupId: _searchTapRegionGroup,
-                                            child: _Suggestions(
-                                              values:
-                                                  widget.controller.suggestions,
-                                              floating: true,
-                                              maxWidth: 900,
-                                              onSelected: (value) =>
-                                                  _triggerSearch(
-                                                    () => widget.controller
-                                                        .search(value),
-                                                    fillText: value,
-                                                  ),
-                                            ),
-                                          ),
-                                        )
-                                      : const SizedBox.shrink(),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ],
@@ -325,111 +375,95 @@ class _SearchPageState extends State<SearchPage> {
 
   Widget _searchField() {
     final isDark = AppColors.isDark;
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.primary.withValues(alpha: isDark ? 0.08 : 0.04),
-        borderRadius: BorderRadius.circular(AppRadius.pill),
-        border: Border.all(
-          color: AppColors.primary.withValues(alpha: isDark ? 0.42 : 0.28),
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: isDark ? 0.14 : 0.07),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
+    return SizedBox(
+      height: _searchBarHeight,
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColors.primary.withValues(alpha: isDark ? 0.08 : 0.04),
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(
+            color: AppColors.primary.withValues(alpha: isDark ? 0.42 : 0.28),
+            width: 1,
           ),
-        ],
-      ),
-      child: TextField(
-        controller: _textController,
-        focusNode: _focusNode,
-        autofocus: true,
-        textInputAction: TextInputAction.search,
-        onSubmitted: (value) =>
-            _triggerSearch(() => widget.controller.search(value)),
-        style: AppTypography.style(15.5, 600, color: AppColors.text),
-        decoration: InputDecoration(
-          hintText: '搜索歌曲、歌单、歌手或专辑...',
-          hintStyle: AppTypography.style(15, 500, color: AppColors.faint),
-          prefixIcon: Padding(
-            padding: const EdgeInsets.only(left: 12, right: 4),
-            child: Icon(
-              Icons.search_rounded,
-              color: AppColors.primary,
-              size: 22,
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.primary.withValues(alpha: isDark ? 0.14 : 0.07),
+              blurRadius: 10,
+              offset: const Offset(0, 2),
             ),
-          ),
-          // 保持右侧结构尺寸恒定，避免首个拼音输入时内部尺寸跳变导致光标位移打断 IME 组合态
-          suffixIcon: Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: IgnorePointer(
-              ignoring: _textController.text.isEmpty,
-              child: AnimatedOpacity(
-                opacity: _textController.text.isEmpty ? 0.0 : 1.0,
-                duration: AppMotion.fast,
-                child: IconButton(
-                  tooltip: '清空',
-                  constraints: const BoxConstraints.tightFor(
-                    width: 44,
-                    height: 44,
-                  ),
-                  padding: EdgeInsets.zero,
-                  onPressed: _clearSearch,
-                  icon: Container(
-                    width: 26,
-                    height: 26,
-                    decoration: BoxDecoration(
-                      color: AppGlass.surfaceSoft,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: AppGlass.border),
+          ],
+        ),
+        child: TextField(
+          controller: _textController,
+          focusNode: _focusNode,
+          autofocus: true,
+          textAlignVertical: TextAlignVertical.center,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (value) =>
+              _triggerSearch(() => widget.controller.search(value)),
+          style: AppTypography.style(15.5, 600, color: AppColors.text),
+          decoration: InputDecoration(
+            hintText: '搜索歌曲、歌单、歌手或专辑...',
+            hintStyle: AppTypography.style(15, 500, color: AppColors.faint),
+            prefixIcon: Padding(
+              padding: const EdgeInsets.only(left: 12, right: 4),
+              child: Icon(
+                Icons.search_rounded,
+                color: AppColors.primary,
+                size: 22,
+              ),
+            ),
+            // 保持右侧结构尺寸恒定，避免首个拼音输入时内部尺寸跳变导致光标位移打断 IME 组合态
+            suffixIcon: Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: IgnorePointer(
+                ignoring: _textController.text.isEmpty,
+                child: AnimatedOpacity(
+                  opacity: _textController.text.isEmpty ? 0.0 : 1.0,
+                  duration: AppMotion.fast,
+                  child: IconButton(
+                    tooltip: '清空',
+                    constraints: const BoxConstraints.tightFor(
+                      width: 44,
+                      height: 44,
                     ),
-                    child: Icon(
-                      Icons.close_rounded,
-                      size: 16,
-                      color: AppColors.muted,
+                    padding: EdgeInsets.zero,
+                    onPressed: _clearSearch,
+                    icon: Container(
+                      width: 26,
+                      height: 26,
+                      decoration: BoxDecoration(
+                        color: AppGlass.surfaceSoft,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppGlass.border),
+                      ),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 16,
+                        color: AppColors.muted,
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
+            filled: false,
+            contentPadding: const EdgeInsets.symmetric(vertical: 14),
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
           ),
-          filled: false,
-          contentPadding: const EdgeInsets.symmetric(vertical: 15),
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
         ),
       ),
     );
   }
 
-  Widget _content() {
+  Widget _promptContent(bool showSearchedLayout) {
+    if (showSearchedLayout) {
+      return const SizedBox.shrink(key: ValueKey('prompt-hidden'));
+    }
+
     final controller = widget.controller;
-    if (_isTransitioningToSearch && !controller.hasSearched) {
-      return const SizedBox.shrink(key: ValueKey('search-transition'));
-    }
-
-    if (controller.hasSearched) {
-      return _SearchResults(
-        key: const ValueKey('search-results'),
-        controller: controller,
-        currentSong: widget.currentSong,
-        isPlaying: widget.isPlaying,
-        onPlay: widget.onPlay,
-        onPlayAll: widget.onPlayAll,
-        onLogin: widget.onLogin,
-        onOpenCatalog: widget.onOpenCatalog,
-        onLike: widget.onLike,
-        onAddToPlaylist: widget.onAddToPlaylist,
-        onOpenArtist: widget.onOpenArtist,
-        onOpenAlbum: widget.onOpenAlbum,
-        isFavorite: widget.isFavorite,
-        enableMvFeature: widget.enableMvFeature,
-        enableBilibiliFeature: widget.enableBilibiliFeature,
-      );
-    }
-
     if (controller.keyword.trim().isNotEmpty) {
       return _Suggestions(
         key: const ValueKey('search-suggestions'),
@@ -804,13 +838,6 @@ class _SearchResultsState extends State<_SearchResults> {
                     size: 36,
                   ),
                 ],
-                const Spacer(),
-                if (controller.isLoading)
-                  const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
               ],
             ),
           ),
@@ -912,7 +939,18 @@ class _SearchResultsState extends State<_SearchResults> {
   Widget _body() {
     final controller = widget.controller;
     if (controller.isLoading && !_hasVisibleData()) {
-      return const _SearchLoading();
+      if (controller.category == SearchCategory.song ||
+          controller.category == SearchCategory.mv ||
+          controller.category == SearchCategory.bilibili) {
+        return SongPanelSkeleton(
+          wrapInPanel: false,
+          showAlbum: controller.category == SearchCategory.song,
+          rowCount: 7,
+        );
+      }
+      return SearchCatalogSkeleton(
+        circularThumb: controller.category == SearchCategory.artist,
+      );
     }
     if (controller.errorText != null) {
       return _SearchError(
@@ -1226,62 +1264,6 @@ class _MatchedArtistStripState extends State<_MatchedArtistStrip> {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _SearchLoading extends StatefulWidget {
-  const _SearchLoading();
-
-  @override
-  State<_SearchLoading> createState() => _SearchLoadingState();
-}
-
-class _SearchLoadingState extends State<_SearchLoading>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _shimmer = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1500),
-  )..repeat();
-
-  @override
-  void dispose() {
-    _shimmer.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final base = AppGlass.surfaceSoft;
-    final sheen = Colors.white.withValues(
-      alpha: AppColors.isDark ? 0.10 : 0.60,
-    );
-    return AnimatedBuilder(
-      animation: _shimmer,
-      builder: (context, _) {
-        return ListView.separated(
-          padding: const EdgeInsets.only(top: 10),
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: 7,
-          separatorBuilder: (_, _) => const SizedBox(height: 7),
-          itemBuilder: (_, index) {
-            final phase = (_shimmer.value + index * 0.09) % 1.0;
-            final dx = phase * 4 - 2;
-            return Container(
-              height: 62,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(AppRadius.lg),
-                border: Border.all(color: AppGlass.border),
-                gradient: LinearGradient(
-                  begin: Alignment(dx - 1, -0.3),
-                  end: Alignment(dx + 1, 0.3),
-                  colors: [base, sheen, base],
-                ),
-              ),
-            );
-          },
-        );
-      },
     );
   }
 }
